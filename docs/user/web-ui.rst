@@ -75,11 +75,16 @@ Comparing versions
 
 *Compare* (next to the version selector) opens a comparison of two
 versions: any ``latest``, branch, tag or commit on either side, chosen from
-the same kind of panel; the arrow button swaps them. The page lists every
+the same kind of panel; the arrow button swaps them. Above the files it
+shows the commits in between with title, author and date (each opens a
+comparison of that single commit); when the two versions are exactly one
+commit apart, it shows that commit's full message, author, e-mail, date
+and parent instead. The page lists every
 added, deleted and modified file with the number of added and removed
 lines. Opening a file shows a graphical diff, side by side or unified,
 with syntax colouring, clickable identifiers and line numbers that link to
-the file in that version. Unchanged stretches are folded; *Whole file*
+the file in that version; it lists only the commits of the range that
+changed this file, and its version panels offer only such commits. Unchanged stretches are folded; *Whole file*
 shows everything. Binary and very large files are reported but not
 compared line by line.
 

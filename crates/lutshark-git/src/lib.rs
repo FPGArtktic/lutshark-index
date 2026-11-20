@@ -254,6 +254,39 @@ pub struct Walk {
     pub skipped: Vec<(String, String)>,
 }
 
+/// Metadata of one commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitInfo {
+    /// The commit.
+    pub id: CommitId,
+    /// Author name, as recorded (untrusted text).
+    pub author: String,
+    /// Author e-mail, as recorded (untrusted text).
+    pub email: String,
+    /// Author time, seconds since the Unix epoch.
+    pub time: i64,
+    /// Committer name, if different from the author.
+    pub committer: Option<String>,
+    /// First line of the message.
+    pub summary: String,
+    /// Full message.
+    pub message: String,
+    /// Parent commits.
+    pub parents: Vec<CommitId>,
+}
+
+/// Commits from one version back to another.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CommitRange {
+    /// Commits reachable from the newer version along first parents,
+    /// newest first, stopping before the older one.
+    pub commits: Vec<CommitInfo>,
+    /// Whether the older version was reached (it is an ancestor).
+    pub reached: bool,
+    /// Whether the list was cut at the limit.
+    pub truncated: bool,
+}
+
 /// How a path differs between two commits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ChangeKind {
@@ -395,6 +428,87 @@ impl GitRepo {
         branches.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| a.name.cmp(&b.name)));
         out.extend(branches);
         Ok(out)
+    }
+
+    fn info_of(c: &gix::Commit<'_>) -> Result<CommitInfo, GitError> {
+        let message = c.message_raw_sloppy().to_str_lossy().into_owned();
+        let summary = message.lines().next().unwrap_or("").trim().to_owned();
+        let (author, email, time) = match c.author() {
+            Ok(a) => (
+                a.name.to_str_lossy().trim().to_owned(),
+                a.email.to_str_lossy().trim().to_owned(),
+                a.seconds(),
+            ),
+            Err(_) => (String::new(), String::new(), 0),
+        };
+        let committer = c
+            .committer()
+            .ok()
+            .map(|s| s.name.to_str_lossy().trim().to_owned())
+            .filter(|n| *n != author);
+        let parents = c
+            .parent_ids()
+            .map(|p| commit_id(p.detach()))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(CommitInfo {
+            id: commit_id(c.id)?,
+            author,
+            email,
+            time,
+            committer,
+            summary,
+            message: message.trim_end().to_owned(),
+            parents,
+        })
+    }
+
+    /// Metadata of `commit`.
+    ///
+    /// # Errors
+    ///
+    /// [`GitError::Git`] if the commit cannot be read.
+    pub fn commit_info(&self, commit: &CommitId) -> Result<CommitInfo, GitError> {
+        let repo = self.repo.to_thread_local();
+        let c = repo.find_commit(object_id(commit)?).map_err(git)?;
+        Self::info_of(&c)
+    }
+
+    /// Commits from `new` back to (not including) `old` along first
+    /// parents, at most `limit`. If `old` is not an ancestor of `new`, the
+    /// walk stops at `limit` or the root and `reached` is false.
+    ///
+    /// # Errors
+    ///
+    /// [`GitError::Git`] if objects cannot be read.
+    pub fn commits_between(
+        &self,
+        old: &CommitId,
+        new: &CommitId,
+        limit: usize,
+    ) -> Result<CommitRange, GitError> {
+        let repo = self.repo.to_thread_local();
+        let stop = object_id(old)?;
+        let mut c = repo.find_commit(object_id(new)?).map_err(git)?;
+        let mut range = CommitRange::default();
+        loop {
+            if c.id == stop {
+                range.reached = true;
+                break;
+            }
+            if range.commits.len() >= limit {
+                range.truncated = true;
+                break;
+            }
+            range.commits.push(Self::info_of(&c)?);
+            let Some(parent) = c.parent_ids().next() else {
+                break;
+            };
+            let Ok(next) = repo.find_commit(parent.detach()) else {
+                break;
+            };
+            c = next;
+        }
+        Ok(range)
     }
 
     fn commit_version(c: &gix::Commit<'_>) -> Result<Version, GitError> {
@@ -1051,6 +1165,23 @@ mod tests {
         assert_eq!(big.len(), 1);
         assert_eq!(big[0].commit, f.second);
         assert_eq!(r.file_history(&p("nope"), 10, 100).unwrap(), vec![]);
+    }
+
+    #[test]
+    fn commit_metadata_and_ranges() {
+        let f = fixture("range");
+        let r = GitRepo::open(&f.dir.join("demo.git"), Limits::default()).unwrap();
+        let info = r.commit_info(&f.second).unwrap();
+        assert_eq!(info.author, "Test");
+        assert_eq!(info.email, "test@example.org");
+        assert_eq!(info.summary, "second");
+        assert_eq!(info.parents, vec![f.first.clone()]);
+        let range = r.commits_between(&f.first, &f.second, 10).unwrap();
+        assert!(range.reached);
+        assert_eq!(range.commits.len(), 1);
+        assert_eq!(range.commits[0].id, f.second);
+        let back = r.commits_between(&f.second, &f.first, 10).unwrap();
+        assert!(!back.reached, "newer commit is not an ancestor");
     }
 
     #[test]

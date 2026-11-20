@@ -327,3 +327,24 @@ async fn compare_versions_lists_changes_and_diffs_files() {
     let (status, _, _) = get(&app, "/p/demo/compare?from=nope&to=latest").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn compare_shows_commit_messages_and_authors() {
+    let (app, _) = app("commits", Role::Viewer);
+    // One commit apart: the commit card with the full message and author.
+    let (_, _, body) = get(&app, "/p/demo/compare?from=v1.0&to=latest").await;
+    assert!(body.contains("class=\"card commit-card\""), "{body}");
+    assert!(body.contains("<pre class=\"commit-msg\">second</pre>"));
+    assert!(body.contains("title=\"test@example.org\">Test</div>"));
+    assert!(body.contains("parent <a"));
+    // The file diff lists only commits that changed the file.
+    let (_, _, file) = get(
+        &app,
+        "/p/demo/compare/file?from=v1.0&to=latest&path=top.sdc",
+    )
+    .await;
+    assert!(
+        !file.contains("Commits that changed this file"),
+        "top.sdc did not change"
+    );
+}

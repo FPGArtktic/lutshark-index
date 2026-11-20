@@ -670,3 +670,34 @@ article.markdown blockquote.markdown-alert-important { border-left-color: var(--
 }
 .card.code.diff td.src.ins::before { content: "+"; color: var(--ok); margin-right: 6px; }
 .card.code.diff td.src.del::before { content: "\2212"; color: var(--bad); margin-right: 6px; }
+
+/* ----- commits ----------------------------------------------------- */
+
+.count-badge {
+  margin-left: 6px; padding: 0 8px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  font-size: .75rem; color: var(--muted);
+}
+.card.commit-card { padding: 16px 20px; }
+.commit-head { display: flex; align-items: center; gap: 12px; }
+.commit-author { font-weight: 650; }
+.commit-meta { color: var(--muted); font-size: .85rem; }
+.commit-meta code { font-size: .8rem; }
+pre.commit-msg {
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: .86rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.avatar.small { width: 28px; height: 28px; font-size: .8rem; }
+.list.commits li { grid-template-columns: 36px minmax(0, 1fr) auto; }
+code.hash-pill {
+  padding: 1px 8px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  font-size: .78rem; color: var(--muted);
+}

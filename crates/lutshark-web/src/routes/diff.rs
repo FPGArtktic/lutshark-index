@@ -17,7 +17,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::{Html, IntoResponse, Response};
 use lutshark_auth::Permission;
-use lutshark_git::{ChangeKind, GitError, Version};
+use lutshark_git::{ChangeKind, CommitInfo, CommitRange, GitError, Version};
 use lutshark_model::{Language, RepoPath};
 use serde::Deserialize;
 use similar::{DiffTag, TextDiff};
@@ -36,6 +36,128 @@ const CONTEXT: usize = 3;
 const MAX_DIFF_BYTES: usize = 2 << 20;
 /// Line statistics are computed for at most this many files.
 const MAX_STAT_FILES: usize = 300;
+/// Commits listed between two versions.
+const MAX_RANGE: usize = 200;
+
+/// Date and time (UTC) of a Unix timestamp.
+fn datetime(secs: i64) -> String {
+    let day = super::browse::date(secs);
+    let rem = secs.rem_euclid(86_400);
+    format!("{day} {:02}:{:02} UTC", rem / 3600, (rem % 3600) / 60)
+}
+
+/// The commit card (one commit) or the commit list (several) of a range.
+#[allow(clippy::too_many_lines)] // two closely related layouts in one place
+fn commits_html(info: &ProjectInfo, range: &CommitRange, only: Option<&[Version]>) -> String {
+    let wanted = |c: &CommitInfo| only.is_none_or(|h| h.iter().any(|v| v.commit == c.id));
+    let list: Vec<&CommitInfo> = range.commits.iter().filter(|c| wanted(c)).collect();
+    let mut s = String::new();
+    if list.is_empty() {
+        return s;
+    }
+    let one_commit = range.reached && range.commits.len() == 1 && only.is_none();
+    if one_commit {
+        let c = list[0];
+        let parents: Vec<String> = c
+            .parents
+            .iter()
+            .map(|p| {
+                format!(
+                    "<a href=\"{}\"><code>{}</code></a>",
+                    escape(&super::browse::version_url(&info.name, p.as_str())),
+                    p.short()
+                )
+            })
+            .collect();
+        let _ = write!(
+            s,
+            "<div class=\"card commit-card\"><div class=\"commit-head\"><span class=\"avatar\">{initial}</span>\
+             <div><div class=\"commit-author\" title=\"{email}\">{author}</div>\
+             <div class=\"commit-meta\">{when}{committer} &middot; commit <code>{id}</code>{parents}</div></div></div>\
+             <pre class=\"commit-msg\">{msg}</pre></div>",
+            initial = escape(
+                &c.author
+                    .chars()
+                    .next()
+                    .unwrap_or('?')
+                    .to_uppercase()
+                    .to_string()
+            ),
+            email = escape(&c.email),
+            author = escape(&c.author),
+            when = datetime(c.time),
+            committer = c.committer.as_ref().map_or(String::new(), |n| format!(
+                " &middot; committed by {}",
+                escape(n)
+            )),
+            id = escape(c.id.as_str()),
+            parents = if parents.is_empty() {
+                String::new()
+            } else {
+                format!(" &middot; parent {}", parents.join(" "))
+            },
+            msg = escape(&c.message),
+        );
+        return s;
+    }
+    let title = if only.is_some() {
+        "Commits that changed this file"
+    } else {
+        "Commits"
+    };
+    let _ = write!(
+        s,
+        "<h2 class=\"section\">{title} <span class=\"count-badge\">{}</span></h2>",
+        list.len()
+    );
+    if !range.reached {
+        s.push_str(
+            "<p class=\"subtitle\">The base version is not an ancestor of the compared version; \
+             commits are listed from the compared version backwards.</p>",
+        );
+    }
+    s.push_str("<ul class=\"card list commits\">");
+    for c in &list {
+        let parent = c
+            .parents
+            .first()
+            .map_or_else(|| c.id.as_str().to_owned(), |p| p.as_str().to_owned());
+        let _ = write!(
+            s,
+            "<li><span class=\"avatar small\" title=\"{email}\">{initial}</span>\
+             <span><a class=\"name\" href=\"{href}\" title=\"{full}\">{summary}</a><br>\
+             <span class=\"loc\">{author} &middot; {when}</span></span>\
+             <span class=\"meta\"><code class=\"hash-pill\">{short}</code></span></li>",
+            email = escape(&c.email),
+            initial = escape(
+                &c.author
+                    .chars()
+                    .next()
+                    .unwrap_or('?')
+                    .to_uppercase()
+                    .to_string()
+            ),
+            href = escape(&compare_url(&info.name, &parent, c.id.as_str(), None)),
+            full = escape(&c.message),
+            summary = escape(if c.summary.is_empty() {
+                "(no message)"
+            } else {
+                &c.summary
+            }),
+            author = escape(&c.author),
+            when = datetime(c.time),
+            short = c.id.short(),
+        );
+    }
+    s.push_str("</ul>");
+    if range.truncated {
+        let _ = write!(
+            s,
+            "<p class=\"subtitle\">Only the newest {MAX_RANGE} commits are listed.</p>"
+        );
+    }
+    s
+}
 
 /// URL of the comparison page (or of one file's diff when `path` is given).
 #[must_use]
@@ -210,34 +332,40 @@ pub(super) async fn compare_page(
         pair.from.commit.clone(),
         pair.to.commit.clone(),
     );
-    let loaded = tokio::task::spawn_blocking(move || -> Result<Vec<ChangeStat>, GitError> {
-        let changes = info.repo.diff(&from, &to)?;
-        let with_stats = changes.len() <= MAX_STAT_FILES;
-        Ok(changes
-            .into_iter()
-            .map(|c| {
-                let line_stats = if with_stats {
-                    let repo_path = RepoPath::new(c.path.clone()).ok();
-                    let read = |commit| {
-                        repo_path
-                            .as_ref()
-                            .and_then(|p| info.repo.read_file(commit, p).ok())
-                            .unwrap_or_default()
-                    };
-                    match c.kind {
-                        ChangeKind::Added => stat(&[], &read(&to)),
-                        ChangeKind::Deleted => stat(&read(&from), &[]),
-                        ChangeKind::Modified => stat(&read(&from), &read(&to)),
-                    }
-                } else {
-                    None
-                };
-                (c, line_stats)
-            })
-            .collect())
-    })
+    let loaded = tokio::task::spawn_blocking(
+        move || -> Result<(Vec<ChangeStat>, CommitRange), GitError> {
+            let range = info.repo.commits_between(&from, &to, MAX_RANGE)?;
+            let changes = info.repo.diff(&from, &to)?;
+            let with_stats = changes.len() <= MAX_STAT_FILES;
+            Ok((
+                changes
+                    .into_iter()
+                    .map(|c| {
+                        let line_stats = if with_stats {
+                            let repo_path = RepoPath::new(c.path.clone()).ok();
+                            let read = |commit| {
+                                repo_path
+                                    .as_ref()
+                                    .and_then(|p| info.repo.read_file(commit, p).ok())
+                                    .unwrap_or_default()
+                            };
+                            match c.kind {
+                                ChangeKind::Added => stat(&[], &read(&to)),
+                                ChangeKind::Deleted => stat(&read(&from), &[]),
+                                ChangeKind::Modified => stat(&read(&from), &read(&to)),
+                            }
+                        } else {
+                            None
+                        };
+                        (c, line_stats)
+                    })
+                    .collect::<Vec<_>>(),
+                range,
+            ))
+        },
+    )
     .await;
-    let changes = match loaded {
+    let (changes, range) = match loaded {
         Ok(Ok(c)) => c,
         Ok(Err(e)) => return not_found(&state, &headers, &principal, &e.to_string()),
         Err(e) => {
@@ -263,6 +391,14 @@ pub(super) async fn compare_page(
         changes.len(),
         if changes.len() == 1 { "" } else { "s" },
     );
+    body.push_str(&commits_html(&pair.info, &range, None));
+    if !changes.is_empty() {
+        let _ = write!(
+            body,
+            "<h2 class=\"section\">Changed files <span class=\"count-badge\">{}</span></h2>",
+            changes.len()
+        );
+    }
     if changes.is_empty() {
         body.push_str(&empty_state(
             icon::COMMIT,
@@ -372,10 +508,11 @@ pub(super) async fn file_diff_page(
             Err(GitError::NotFound(_)) => Ok(None),
             Err(e) => Err(e),
         };
-        Ok::<_, GitError>((read(&from)?, read(&to)?))
+        let range = info.repo.commits_between(&from, &to, MAX_RANGE)?;
+        Ok::<_, GitError>((read(&from)?, read(&to)?, range))
     })
     .await;
-    let (old, new) = match loaded {
+    let (old, new, range) = match loaded {
         Ok(Ok(x)) => x,
         Ok(Err(e)) => return not_found(&state, &headers, &principal, &e.to_string()),
         Err(e) => {
@@ -407,6 +544,7 @@ pub(super) async fn file_diff_page(
         lay = if split { "" } else { "&amp;layout=unified" },
     );
     let mut body = header(&pair.info, &pair, Some(path.as_str()), "", Some(&history));
+    body.push_str(&commits_html(&pair.info, &range, Some(&history)));
     body.push_str(&toggles);
 
     let old_b = old.unwrap_or_default();
