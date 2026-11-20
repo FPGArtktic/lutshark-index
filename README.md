@@ -35,12 +35,37 @@ a web UI that answers "what connects to what": which QSF/SDC lines
 constrain a top-level port, where a module is declared and instantiated,
 where a clock is created and used, and what changed between two releases.
 
-The primary use case is **code audit for security evaluation** (e.g.
-Common Criteria). Every reference carries a confidence level (`exact`,
+The primary use case is **security evaluation**, in particular
+**Common Criteria** evaluations of FPGA-based products. Every reference carries a confidence level (`exact`,
 `resolved`, `heuristic`, `unresolved`) and every indexing run produces a
 coverage report, so an auditor can tell a fact from a lead and knows what
 was not looked at. lutshark-index is **not** a netlist or RTL viewer and
 does not do timing analysis.
+
+## Built for security evaluation (Common Criteria)
+
+An evaluator reviewing an FPGA design has to show, with file and line,
+how the implementation behaves: which pins a security-relevant signal
+leaves on, which clocks and timing exceptions apply to it, where a module
+is instantiated, and what changed between the evaluated version and the
+next one. lutshark-index is designed to produce that evidence:
+
+- **Implementation representation (ADV_IMP)**: browse and cite the
+  exact source of the evaluated commit; every link names its file, line,
+  commit and confidence.
+- **Security architecture (ADV_ARC)**: follow ports, clocks and
+  constraints across HDL and SDC/QSF to check domain separation and that
+  interfaces such as debug or bridge signals cannot be bypassed.
+- **Re-evaluation and patches**: compare any two versions, project-wide
+  or per file, with the commits in between.
+- **Trustworthy output**: a guess is never shown as a fact
+  (`heuristic` and `unresolved` are labelled, with the reason), and the
+  coverage report states what was not analysed.
+
+Planned for evaluation teams (see [Status](#status)): threaded review
+comments on line ranges, findings tagged with CC components (CC 3.1 R5,
+CC:2022 and certification-body catalogues that can be imported) with a
+verdict, and Markdown/PDF reports for the evaluation technical report.
 
 ## What it does
 
