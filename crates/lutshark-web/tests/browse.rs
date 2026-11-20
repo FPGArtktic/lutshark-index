@@ -290,3 +290,40 @@ async fn any_commit_can_be_browsed_and_is_indexed_on_demand() {
     assert_eq!(status, StatusCode::OK);
     assert!(store.commits().unwrap().len() >= before);
 }
+
+#[tokio::test]
+async fn compare_versions_lists_changes_and_diffs_files() {
+    let (app, _) = app("compare", Role::Viewer);
+    let (status, _, body) = get(&app, "/p/demo/compare?from=v1.0&to=latest").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("2 files changed"), "{body}");
+    assert!(body.contains("tile change added"));
+    assert!(body.contains("README.md"));
+    assert!(body.contains("tile change modified"));
+    assert!(body.contains("rtl/top.v"));
+    assert!(
+        !body.contains(">top.sdc<"),
+        "unchanged files are not listed"
+    );
+
+    let (status, _, file) = get(
+        &app,
+        "/p/demo/compare/file?from=v1.0&to=latest&path=rtl%2Ftop.v",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(file.contains("class=\"src del\""));
+    assert!(file.contains("class=\"src ins\""));
+    assert!(file.contains("diff split"));
+    assert!(file.contains(">led</a>"), "identifiers stay links");
+
+    let (_, _, unified) = get(
+        &app,
+        "/p/demo/compare/file?from=v1.0&to=latest&path=rtl%2Ftop.v&layout=unified",
+    )
+    .await;
+    assert!(unified.contains("diff unified"));
+
+    let (status, _, _) = get(&app, "/p/demo/compare?from=nope&to=latest").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

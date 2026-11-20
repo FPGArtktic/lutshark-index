@@ -254,6 +254,37 @@ pub struct Walk {
     pub skipped: Vec<(String, String)>,
 }
 
+/// How a path differs between two commits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ChangeKind {
+    /// Only in the new commit.
+    Added,
+    /// Only in the old commit.
+    Deleted,
+    /// In both, with different content or mode.
+    Modified,
+}
+
+/// One changed file between two commits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    /// Path of the file (directories are expanded into their files).
+    pub path: String,
+    /// What happened to it.
+    pub kind: ChangeKind,
+}
+
+/// A tree entry for diffing: is a tree, object id, mode bits.
+type DiffEntry = (bool, gix::ObjectId, u16);
+
+fn subtree(e: Option<&DiffEntry>) -> Option<gix::ObjectId> {
+    e.filter(|e| e.0).map(|e| e.1)
+}
+
+fn blob(e: Option<&DiffEntry>) -> Option<&DiffEntry> {
+    e.filter(|e| !e.0)
+}
+
 /// An opened repository. Cheap to share between threads.
 #[derive(Clone)]
 pub struct GitRepo {
@@ -540,6 +571,111 @@ impl GitRepo {
             });
         }
         Ok(repo.find_blob(id).map_err(git)?.take_data())
+    }
+
+    /// Files that differ between `old` and `new`, sorted by path. A
+    /// directory that appears or disappears contributes all its files.
+    ///
+    /// # Errors
+    ///
+    /// [`GitError::Limit`] if the trees are too large, [`GitError::Git`]
+    /// if objects cannot be read.
+    pub fn diff(&self, old: &CommitId, new: &CommitId) -> Result<Vec<Change>, GitError> {
+        let repo = self.repo.to_thread_local();
+        let old_tree = Self::tree_at(&repo, old, None)?.id;
+        let new_tree = Self::tree_at(&repo, new, None)?.id;
+        let mut out = Vec::new();
+        let mut budget = self.limits.max_entries;
+        self.diff_trees(
+            &repo,
+            Some(old_tree),
+            Some(new_tree),
+            "",
+            0,
+            &mut budget,
+            &mut out,
+        )?;
+        out.sort_by(|x, y| x.path.cmp(&y.path));
+        Ok(out)
+    }
+
+    #[allow(clippy::too_many_arguments)] // recursion state; private helper
+    fn diff_trees(
+        &self,
+        repo: &gix::Repository,
+        old_tree: Option<gix::ObjectId>,
+        new_tree: Option<gix::ObjectId>,
+        prefix: &str,
+        depth: usize,
+        budget: &mut usize,
+        out: &mut Vec<Change>,
+    ) -> Result<(), GitError> {
+        if old_tree == new_tree {
+            return Ok(());
+        }
+        if depth > self.limits.max_depth {
+            return Err(GitError::Limit(format!(
+                "deeper than {} levels",
+                self.limits.max_depth
+            )));
+        }
+        // name -> (is_tree, id)
+        let entries = |id: Option<gix::ObjectId>| -> Result<BTreeMap<String, DiffEntry>, GitError> {
+            let mut m = BTreeMap::new();
+            if let Some(id) = id {
+                for e in repo.find_tree(id).map_err(git)?.iter() {
+                    let e = e.map_err(git)?;
+                    let mode = e.mode();
+                    m.insert(
+                        e.filename().to_str_lossy().into_owned(),
+                        (mode.is_tree(), e.object_id(), mode.value()),
+                    );
+                }
+            }
+            Ok(m)
+        };
+        let (left, right) = (entries(old_tree)?, entries(new_tree)?);
+        let names: std::collections::BTreeSet<&String> = left.keys().chain(right.keys()).collect();
+        for name in names {
+            *budget = budget.checked_sub(1).ok_or_else(|| {
+                GitError::Limit(format!("more than {} entries", self.limits.max_entries))
+            })?;
+            let path = if prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{prefix}/{name}")
+            };
+            let before = left.get(name);
+            let after = right.get(name);
+            // Subtrees on either side.
+            if subtree(before).is_some() || subtree(after).is_some() {
+                self.diff_trees(
+                    repo,
+                    subtree(before),
+                    subtree(after),
+                    &path,
+                    depth + 1,
+                    budget,
+                    out,
+                )?;
+            }
+            match (blob(before), blob(after)) {
+                (Some(was), Some(now)) if was.1 != now.1 || was.2 != now.2 => out.push(Change {
+                    path,
+                    kind: ChangeKind::Modified,
+                }),
+                (Some(_), None) => out.push(Change {
+                    path,
+                    kind: ChangeKind::Deleted,
+                }),
+                (None, Some(_)) => out.push(Change {
+                    path,
+                    kind: ChangeKind::Added,
+                }),
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     /// Walks the whole tree of `commit` and reads every regular file for
@@ -841,6 +977,21 @@ mod tests {
             })
             .unwrap();
         assert_eq!(only_v.files.len(), 1);
+    }
+
+    #[test]
+    fn diff_lists_added_and_modified_files() {
+        let f = fixture("diff");
+        let r = GitRepo::open(&f.dir.join("demo.git"), Limits::default()).unwrap();
+        let d = r.diff(&f.first, &f.second).unwrap();
+        let got: Vec<_> = d.iter().map(|c| (c.path.as_str(), c.kind)).collect();
+        assert_eq!(
+            got,
+            [("big.bin", ChangeKind::Added), ("link", ChangeKind::Added)]
+        );
+        let back = r.diff(&f.second, &f.first).unwrap();
+        assert!(back.iter().all(|c| c.kind == ChangeKind::Deleted));
+        assert_eq!(r.diff(&f.first, &f.first).unwrap(), vec![]);
     }
 
     #[test]

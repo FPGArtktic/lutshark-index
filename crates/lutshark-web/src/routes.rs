@@ -25,6 +25,7 @@ const MAX_LIMIT: usize = 500;
 const DEFAULT_LIMIT: usize = 50;
 
 mod browse;
+mod diff;
 
 pub(crate) fn router(state: AppState) -> Router {
     Router::new()
@@ -45,6 +46,8 @@ pub(crate) fn router(state: AppState) -> Router {
             "/p/{project}/{version}/ident/{name}",
             get(browse::ident_page),
         )
+        .route("/p/{project}/compare", get(diff::compare_page))
+        .route("/p/{project}/compare/file", get(diff::file_diff_page))
         .route("/about", get(about_page))
         .route("/login", get(login_page).post(login_submit))
         .route("/logout", post(logout))

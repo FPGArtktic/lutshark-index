@@ -37,6 +37,7 @@ tracing-subscriber.workspace = true
 axum-server.workspace = true
 rustls.workspace = true
 pulldown-cmark.workspace = true
+similar.workspace = true
 
 [dev-dependencies]
 gix.workspace = true

@@ -29,17 +29,17 @@ use crate::{AppState, access};
 /// Bytes inspected to decide whether a file is binary.
 const BINARY_SNIFF: usize = 8000;
 
-fn version_url(project: &str, version: &str) -> String {
+pub(super) fn version_url(project: &str, version: &str) -> String {
     format!("/p/{}/{}/source/", url_encode(project), url_encode(version))
 }
 
-fn path_url(project: &str, version: &str, path: &str) -> String {
+pub(super) fn path_url(project: &str, version: &str, path: &str) -> String {
     let encoded: Vec<String> = path.split('/').map(url_encode).collect();
     format!("{}{}", version_url(project, version), encoded.join("/"))
 }
 
 /// Civil date (UTC) of a Unix timestamp, `YYYY-MM-DD`.
-fn date(secs: i64) -> String {
+pub(super) fn date(secs: i64) -> String {
     // Howard Hinnant's days-to-civil algorithm.
     let z = secs.div_euclid(86_400) + 719_468;
     let era = z.div_euclid(146_097);
@@ -53,7 +53,7 @@ fn date(secs: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-fn version_label(v: &Version) -> String {
+pub(super) fn version_label(v: &Version) -> String {
     match &v.kind {
         VersionKind::Latest { branch: Some(b) } => {
             format!("latest ({b} @ {})", v.commit.short())
@@ -67,7 +67,28 @@ fn version_label(v: &Version) -> String {
 /// Dropdown with every version of the project (no JavaScript: a
 /// `<details>` element). `target` maps a version name to the URL of the
 /// current page in that version.
-fn version_panel(info: &ProjectInfo, current: &Version, target: &dyn Fn(&str) -> String) -> String {
+pub(super) fn version_panel(
+    info: &ProjectInfo,
+    current: &Version,
+    target: &dyn Fn(&str) -> String,
+) -> String {
+    version_panel_titled(
+        info,
+        current,
+        target,
+        "Switch version",
+        "same page, other version",
+    )
+}
+
+/// [`version_panel`] with a custom heading.
+pub(super) fn version_panel_titled(
+    info: &ProjectInfo,
+    current: &Version,
+    target: &dyn Fn(&str) -> String,
+    title: &str,
+    hint: &str,
+) -> String {
     let item = |v: &Version, ico: &str, label: &str, sub: Option<&str>| {
         let here = v.name == current.name;
         let sub = sub.map_or(String::new(), |t| {
@@ -147,10 +168,12 @@ fn version_panel(info: &ProjectInfo, current: &Version, target: &dyn Fn(&str) ->
     };
     format!(
         "<details class=\"versions\"><summary>{ico}<span class=\"vlabel\">{label}</span></summary>\
-         <div class=\"panel\"><div class=\"phead\">Switch version<span>same page, other version</span></div>\
+         <div class=\"panel\"><div class=\"phead\">{title}<span>{hint}</span></div>\
          {latest}{local}{remote}{tags}{commits}</div></details>",
         ico = svg(current_icon),
         label = escape(&version_label(current)),
+        title = escape(title),
+        hint = escape(hint),
         latest = section("Latest", latest),
         local = section("Branches", local),
         remote = section("Remote branches", remote),
@@ -285,7 +308,12 @@ enum View {
     File(Vec<u8>),
 }
 
-fn not_found(state: &AppState, headers: &HeaderMap, principal: &Principal, text: &str) -> Response {
+pub(super) fn not_found(
+    state: &AppState,
+    headers: &HeaderMap,
+    principal: &Principal,
+    text: &str,
+) -> Response {
     let mut c = chrome(state, headers, Nav::Projects, "/projects");
     c.principal = Some(principal);
     (
@@ -504,6 +532,22 @@ fn render(
             );
         }
     }
+    let base = info
+        .history
+        .iter()
+        .skip_while(|h| h.commit != v.commit)
+        .nth(1)
+        .or_else(|| info.history.get(1))
+        .map_or_else(|| v.name.clone(), |h| h.name.clone());
+    let compare = format!(
+        "<a class=\"btn ghost\" href=\"{}\">Compare</a>",
+        escape(&super::diff::compare_url(
+            &info.name,
+            &base,
+            &v.name,
+            path.map(RepoPath::as_str)
+        ))
+    );
     let coverage = if principal.can(Permission::ViewCoverage) {
         format!(
             "<a class=\"btn ghost\" href=\"/coverage?commit={}\">Coverage of this version</a>",
@@ -513,7 +557,7 @@ fn render(
         String::new()
     };
     let body = format!(
-        "<div class=\"toolbar\"><h1 class=\"crumbs\">{crumbs}</h1>{panel}{coverage}</div>\
+        "<div class=\"toolbar\"><h1 class=\"crumbs\">{crumbs}</h1>{panel}{compare}{coverage}</div>\
          <p class=\"subtitle\">Commit <code>{commit}</code> &middot; {date}</p>{content}",
         commit = escape(v.commit.as_str()),
         date = date(v.time),
@@ -522,7 +566,7 @@ fn render(
     Html(page(&title, &c, &body)).into_response()
 }
 
-fn human_size(n: u64) -> String {
+pub(super) fn human_size(n: u64) -> String {
     #[allow(clippy::cast_precision_loss)] // display only, rounding is fine
     let f = n as f64;
     if n < 1024 {
@@ -598,7 +642,7 @@ fn render_dir(
     s
 }
 
-fn ident_url(project: &str, version: &str, name: &str) -> String {
+pub(super) fn ident_url(project: &str, version: &str, name: &str) -> String {
     format!(
         "/p/{}/{}/ident/{}",
         url_encode(project),
@@ -610,7 +654,11 @@ fn ident_url(project: &str, version: &str, name: &str) -> String {
 /// Source lines as HTML: syntax classes from the lexical lexers and every
 /// identifier linked to its identifier page. Unsupported languages are
 /// shown as plain escaped text.
-fn code_lines(lang: Option<Language>, text: &str, link: &dyn Fn(&str) -> String) -> Vec<String> {
+pub(super) fn code_lines(
+    lang: Option<Language>,
+    text: &str,
+    link: &dyn Fn(&str) -> String,
+) -> Vec<String> {
     let Some(toks) = lang.and_then(|l| lutshark_lexical::highlight(l, text)) else {
         return text
             .split('\n')

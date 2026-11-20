@@ -70,6 +70,22 @@ constrains which port is decided by the Tcl sandbox, not by text matching.
 Code is coloured by syntax for Verilog/SystemVerilog, VHDL and Tcl-based
 files (SDC, QSF, QIP, ``_hw.tcl``).
 
+Comparing versions
+------------------
+
+*Compare* (next to the version selector) opens a comparison of two
+versions: any ``latest``, branch, tag or commit on either side, chosen from
+the same kind of panel; the arrow button swaps them. The page lists every
+added, deleted and modified file with the number of added and removed
+lines. Opening a file shows a graphical diff, side by side or unified,
+with syntax colouring, clickable identifiers and line numbers that link to
+the file in that version. Unchanged stretches are folded; *Whole file*
+shows everything. Binary and very large files are reported but not
+compared line by line.
+
+Markdown
+--------
+
 Markdown is rendered like on GitHub: a directory's ``README.md`` appears
 below its file list, and ``.md`` files open rendered with a
 *Rendered / Source* switch. Because repositories are untrusted, raw HTML in
