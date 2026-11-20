@@ -332,6 +332,10 @@ pub(super) struct ViewParams {
     /// marked (set by the links of the identifier page).
     #[serde(default)]
     mark: String,
+    /// The marked line the reader went to; kept as text so that a
+    /// malformed value is ignored instead of failing the page.
+    #[serde(default)]
+    at: String,
 }
 
 /// Lines of one file that declare or reference a marked identifier.
@@ -340,6 +344,28 @@ pub(super) struct Marks {
     name: String,
     /// Line -> `true` for a declaration, `false` for a reference only.
     lines: std::collections::BTreeMap<u32, bool>,
+    /// The marked line the reader went to, if it is one of `lines`.
+    at: Option<u32>,
+}
+
+impl Marks {
+    /// Link to marked `line`: the page again, with `line` as the current
+    /// position, scrolled to it.
+    fn href(&self, line: u32) -> String {
+        format!("?mark={}&at={line}#L{line}", url_encode(&self.name))
+    }
+
+    /// The marked lines before and after the current one (the first marked
+    /// line is "next" when there is no current one).
+    fn neighbours(&self) -> (Option<u32>, Option<u32>) {
+        match self.at {
+            Some(at) => (
+                self.lines.range(..at).next_back().map(|(l, _)| *l),
+                self.lines.range(at + 1..).next().map(|(l, _)| *l),
+            ),
+            None => (None, self.lines.keys().next().copied()),
+        }
+    }
 }
 
 /// Looks up the declarations and references of `name` in `path`.
@@ -349,6 +375,7 @@ async fn file_marks(
     v: &Version,
     path: &RepoPath,
     name: &str,
+    at: &str,
 ) -> Option<Marks> {
     if name.is_empty() || name.len() > 256 {
         return None;
@@ -382,9 +409,11 @@ async fn file_marks(
     {
         lines.insert(d.location.start.line(), true);
     }
+    let at = at.parse().ok().filter(|l| lines.contains_key(l));
     Some(Marks {
         name: name.to_owned(),
         lines,
+        at,
     })
 }
 
@@ -535,7 +564,7 @@ async fn source(
     };
     let marks = match (&view, &path) {
         (View::File(..), Some(p)) if !params.mark.is_empty() => {
-            file_marks(&state, &info, &v, p, &params.mark).await
+            file_marks(&state, &info, &v, p, &params.mark, &params.at).await
         }
         _ => None,
     };
@@ -928,6 +957,30 @@ fn render_evaluated(
     s
 }
 
+/// A file, opened with every use of `name` marked.
+pub(super) fn marked_file_url(project: &str, version: &str, path: &str, name: &str) -> String {
+    format!(
+        "{}?mark={}",
+        path_url(project, version, path),
+        url_encode(name)
+    )
+}
+
+/// A line of a file, opened with every use of `name` marked and `line`
+/// as the current position.
+pub(super) fn marked_line_url(
+    project: &str,
+    version: &str,
+    path: &str,
+    name: &str,
+    line: u32,
+) -> String {
+    format!(
+        "{}&at={line}#L{line}",
+        marked_file_url(project, version, path, name)
+    )
+}
+
 pub(super) fn ident_url(project: &str, version: &str, name: &str) -> String {
     format!(
         "/p/{}/{}/ident/{}",
@@ -993,24 +1046,49 @@ pub(super) fn code_lines(
 /// Buckets of the overview ruler next to a file with marked lines.
 const RULER_BUCKETS: usize = 120;
 
-/// The bar above a file with marked lines: what is marked, one chip per
-/// line, and a link that clears the marks.
+/// The bar above a file with marked lines: what is marked, where the
+/// reader is (previous / position / next), one chip per line, and a link
+/// that clears the marks.
 fn marks_bar(project: &str, version: &str, m: &Marks) -> String {
     let defs = m.lines.values().filter(|d| **d).count();
     let refs = m.lines.len() - defs;
+    let (prev, next) = m.neighbours();
+    let step = |target: Option<u32>, label: &str, title: &str| match target {
+        Some(l) => format!(
+            "<a class=\"step\" href=\"{}\" title=\"{title} (line {l})\">{label}</a>",
+            escape(&m.href(l))
+        ),
+        None => format!("<span class=\"step off\">{label}</span>"),
+    };
+    let position =
+        m.at.and_then(|at| m.lines.keys().position(|l| *l == at))
+            .map_or_else(
+                || format!("\u{2013} / {}", m.lines.len()),
+                |i| format!("{} / {}", i + 1, m.lines.len()),
+            );
     let mut s = format!(
         "<div class=\"markbar\"><span class=\"mk\"></span><span>Marked: \
-         <a href=\"{}\">{}</a> \u{b7} {defs} declaration{} \u{b7} {refs} reference line{}</span><span class=\"lines\">",
+         <a href=\"{}\">{}</a> \u{b7} {defs} declaration{} \u{b7} {refs} reference line{}</span>\
+         <span class=\"nav\">{}<span class=\"pos\">{position}</span>{}</span><span class=\"lines\">",
         escape(&ident_url(project, version, &m.name)),
         escape(&m.name),
         if defs == 1 { "" } else { "s" },
         if refs == 1 { "" } else { "s" },
+        step(prev, "\u{25c0}", "previous"),
+        step(next, "\u{25b6}", "next"),
     );
     for (line, def) in &m.lines {
+        let mut class = String::from("ref");
+        if *def {
+            class.push_str(" def");
+        }
+        if m.at == Some(*line) {
+            class.push_str(" on");
+        }
         let _ = write!(
             s,
-            "<a class=\"ref{}\" href=\"#L{line}\">{line}</a>",
-            if *def { " def" } else { "" }
+            "<a class=\"{class}\" href=\"{}\">{line}</a>",
+            escape(&m.href(*line))
         );
     }
     s.push_str("</span><a class=\"clear\" href=\"?\">Clear</a></div>");
@@ -1041,8 +1119,10 @@ fn marks_ruler(count: usize, m: &Marks) -> String {
             Some((line, def)) => {
                 let _ = write!(
                     s,
-                    "<a class=\"{}\" href=\"#L{line}\" title=\"line {line}\"></a>",
-                    if def { "def" } else { "ref" }
+                    "<a class=\"{}{}\" href=\"{}\" title=\"line {line}\"></a>",
+                    if def { "def" } else { "ref" },
+                    if m.at == Some(line) { " on" } else { "" },
+                    escape(&m.href(line))
                 );
             }
             None => s.push_str("<i></i>"),
@@ -1097,14 +1177,25 @@ fn render_file(
     );
     for (i, line) in lines.iter().take(count).enumerate() {
         let n = i + 1;
-        let class = match marks.and_then(|m| u32::try_from(n).ok().and_then(|n| m.lines.get(&n))) {
-            Some(true) => " class=\"mark-def\"",
-            Some(false) => " class=\"mark-ref\"",
-            None => "",
+        let marked = marks.and_then(|m| {
+            let l = u32::try_from(n).ok()?;
+            m.lines.get(&l).map(|def| (m, l, *def))
+        });
+        // A marked line links to itself as the current position.
+        let (class, href) = match marked {
+            Some((m, l, def)) => (
+                format!(
+                    " class=\"{}{}\"",
+                    if def { "mark-def" } else { "mark-ref" },
+                    if m.at == Some(l) { " mark-at" } else { "" }
+                ),
+                escape(&m.href(l)),
+            ),
+            None => (String::new(), format!("#L{n}")),
         };
         let _ = write!(
             s,
-            "<tr id=\"L{n}\"{class}><td class=\"ln\"><a href=\"#L{n}\">{n}</a></td><td class=\"src\">{line}</td></tr>"
+            "<tr id=\"L{n}\"{class}><td class=\"ln\"><a href=\"{href}\">{n}</a></td><td class=\"src\">{line}</td></tr>"
         );
     }
     s.push_str("</tbody></table></div>");
@@ -1186,9 +1277,7 @@ fn render_ident(
     let mut c = chrome(state, headers, Nav::Projects, &here);
     c.principal = Some(principal);
     let panel = version_panel(info, v, &|ver| ident_url(&info.name, ver, shown));
-    let mark = format!("?mark={}", url_encode(shown));
-    let src =
-        |path: &str, line: u32| format!("{}{mark}#L{line}", path_url(&info.name, &v.name, path));
+    let src = |path: &str, line: u32| marked_line_url(&info.name, &v.name, path, shown, line);
 
     let mut defs = String::new();
     if ident.definitions.is_empty() {
@@ -1226,7 +1315,7 @@ fn render_ident(
                 refs,
                 "<li><span class=\"tile\">{}</span><span><a class=\"name\" href=\"{}\">{}</a><br><span class=\"lines\">",
                 svg(icon::FILE),
-                escape(&format!("{}{mark}", path_url(&info.name, &v.name, path))),
+                escape(&marked_file_url(&info.name, &v.name, path, shown)),
                 escape(path)
             );
             // One link per line; a line counts as an instantiation if any
@@ -1315,6 +1404,7 @@ mod tests {
         Marks {
             name: "led".into(),
             lines: lines.iter().copied().collect(),
+            at: None,
         }
     }
 
@@ -1331,14 +1421,68 @@ mod tests {
         );
         assert!(html.contains("href=\"/p/p/latest/ident/led\""), "{html}");
         assert!(
-            html.contains("<a class=\"ref def\" href=\"#L2\">2</a>"),
+            html.contains("<a class=\"ref def\" href=\"?mark=led&amp;at=2#L2\">2</a>"),
             "{html}"
         );
         // Four lines, four buckets: ticks in the second and fourth.
         assert!(
             html.contains(
-                "<i></i><a class=\"def\" href=\"#L2\" title=\"line 2\"></a><i></i><a class=\"ref\""
+                "<i></i><a class=\"def\" href=\"?mark=led&amp;at=2#L2\" title=\"line 2\"></a><i></i><a class=\"ref\""
             ),
+            "{html}"
+        );
+        // Marked line numbers set the position; others are plain anchors.
+        assert!(
+            html.contains("<a href=\"?mark=led&amp;at=4#L4\">4</a>"),
+            "{html}"
+        );
+        assert!(html.contains("<a href=\"#L3\">3</a>"), "{html}");
+        // No position yet: "next" goes to the first marked line.
+        assert!(html.contains("\u{2013} / 2"), "{html}");
+        assert!(
+            html.contains("<span class=\"step off\">\u{25c0}</span>"),
+            "{html}"
+        );
+        assert!(html.contains("title=\"next (line 2)\""), "{html}");
+    }
+
+    #[test]
+    fn the_current_marked_line_is_shown_everywhere() {
+        let mut m = marks(&[(2, true), (4, false), (9, false)]);
+        m.at = Some(4);
+        let html = render_file(
+            "p",
+            "latest",
+            None,
+            b"a\nb\nc\nd\ne\nf\ng\nh\ni\n",
+            Some(&m),
+        );
+        assert!(
+            html.contains("<tr id=\"L4\" class=\"mark-ref mark-at\">"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<a class=\"ref on\" href=\"?mark=led&amp;at=4#L4\">4</a>"),
+            "{html}"
+        );
+        assert!(html.contains("<span class=\"pos\">2 / 3</span>"), "{html}");
+        assert!(html.contains("title=\"previous (line 2)\""), "{html}");
+        assert!(html.contains("title=\"next (line 9)\""), "{html}");
+        assert!(
+            html.contains("class=\"ref on\" href=\"?mark=led&amp;at=4#L4\" title"),
+            "{html}"
+        );
+        // At the last line there is no next.
+        m.at = Some(9);
+        let html = render_file(
+            "p",
+            "latest",
+            None,
+            b"a\nb\nc\nd\ne\nf\ng\nh\ni\n",
+            Some(&m),
+        );
+        assert!(
+            html.contains("<span class=\"step off\">\u{25b6}</span>"),
             "{html}"
         );
     }
@@ -1351,7 +1495,7 @@ mod tests {
         // Lines 1 and 2 share the first bucket; the declaration wins.
         assert!(
             r.starts_with(
-                "<nav class=\"ruler\" aria-label=\"Marked lines\"><a class=\"def\" href=\"#L1\""
+                "<nav class=\"ruler\" aria-label=\"Marked lines\"><a class=\"def\" href=\"?mark=led&amp;at=1#L1\""
             ),
             "{r}"
         );

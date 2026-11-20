@@ -126,7 +126,11 @@ uses the identifier is marked with an amber bar: solid for declarations,
 light for references. A bar above the file names the identifier, lists
 the marked lines as chips and offers *Clear*; a ruler along the right
 edge of the window has a tick per marked region and jumps there when
-clicked.
+clicked. The line you are at is remembered in the address
+(``?mark=led&at=50``): it stays highlighted after scrolling, its chip and
+ruler tick turn blue, the bar shows the position (``2 / 4``), and
+◀ / ▶ go to the previous and next marked line. Clicking the number of a
+marked line makes it the current one.
 
 .. figure:: ../_static/screenshots/marked-lines.png
    :alt: Verilog file with the declaration of led and three assignments

@@ -297,12 +297,22 @@ async fn identifier_page_lists_definitions_and_references() {
     assert!(body.contains("class=\"ref "));
     // Line links open the file with the identifier marked.
     assert!(
-        body.contains("href=\"/p/demo/latest/source/rtl/top.v?mark=clk#L1\""),
+        body.contains("href=\"/p/demo/latest/source/rtl/top.v?mark=clk&amp;at=1#L1\""),
         "{body}"
     );
     let (status, _, file) = get(&app, "/p/demo/latest/source/rtl/top.v?mark=clk").await;
     assert_eq!(status, StatusCode::OK);
     assert!(file.contains("<tr id=\"L1\" class=\"mark-def\">"), "{file}");
+    // With a position, that line, its chip and the counter show it; a
+    // malformed position is ignored, not an error.
+    let (_, _, at) = get(&app, "/p/demo/latest/source/rtl/top.v?mark=clk&at=1").await;
+    assert!(
+        at.contains("<tr id=\"L1\" class=\"mark-def mark-at\">"),
+        "{at}"
+    );
+    assert!(at.contains("<span class=\"pos\">1 / "), "{at}");
+    let (status, _, _) = get(&app, "/p/demo/latest/source/rtl/top.v?mark=clk&at=x").await;
+    assert_eq!(status, StatusCode::OK);
     assert!(file.contains("class=\"markbar\""));
     assert!(file.contains("class=\"ruler\""));
     // Without the parameter nothing is marked.
@@ -433,7 +443,7 @@ async fn search_covers_the_latest_version_of_every_project() {
     );
     // Results are grouped by project and link into it.
     assert!(body.contains("href=\"/p/demo/latest/ident/clk\""), "{body}");
-    assert!(body.contains("?mark=clk#L"), "{body}");
+    assert!(body.contains("?mark=clk&amp;at="), "{body}");
 
     let (status, _, body) = get(&app, "/api/v1/symbols?q=clk").await;
     assert_eq!(status, StatusCode::OK);

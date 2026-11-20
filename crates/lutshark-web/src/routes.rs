@@ -628,10 +628,11 @@ fn render_results(state: &AppState, params: &SearchParams) -> String {
                     ),
                     format!(
                         "<a class=\"loc\" href=\"{}\">{}</a>",
-                        escape(&format!(
-                            "{}?mark={}#L{}",
-                            browse::path_url(p, version, sym.location.path.as_str()),
-                            url_encode(&sym.name),
+                        escape(&browse::marked_line_url(
+                            p,
+                            version,
+                            sym.location.path.as_str(),
+                            &sym.name,
                             sym.location.start.line()
                         )),
                         escape(&sym.location.to_string())

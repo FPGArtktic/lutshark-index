@@ -773,3 +773,19 @@ article.markdown img { max-width: 100%; height: auto; }
    images shrink each other to nothing. */
 article.markdown table:has(img) { display: table; width: 100%; table-layout: fixed; }
 article.markdown td img, article.markdown th img { width: 100%; min-width: 160px; }
+
+/* The marked line the reader went to (?at=): blue like :target, and kept
+   after scrolling away; its chip and ruler tick are highlighted too. */
+.card.code tr.mark-at td { background: var(--accent-soft); }
+.card.code tr.mark-at td.ln { box-shadow: inset 3px 0 0 var(--accent); }
+.card.code tr.mark-at td.ln a { color: var(--accent); font-weight: 650; }
+.markbar .lines a.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.ruler > a.on::before { background: var(--accent); height: 8px; margin-top: -4px; }
+.markbar .nav { display: inline-flex; align-items: center; gap: 4px; font: 12px/1 var(--mono); }
+.markbar .nav .step {
+  display: inline-block; padding: 4px 7px; border-radius: 4px;
+  border: 1px solid var(--border); color: var(--text);
+}
+.markbar .nav a.step:hover { border-color: var(--accent); color: var(--accent); }
+.markbar .nav .step.off { opacity: .35; }
+.markbar .nav .pos { min-width: 4.5em; text-align: center; color: var(--muted); }
