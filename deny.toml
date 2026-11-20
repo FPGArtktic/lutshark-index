@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+#
+# cargo-deny policy. Weakening any rule here requires maintainer approval;
+# changing the licence allow-list requires an ADR (CLAUDE.md section 1c).
+
+[graph]
+all-features = true
+
+[advisories]
+# Every advisory fails the check unless listed here with a justification.
+ignore = []
+
+[licenses]
+# Only licences that are compatible with AGPL-3.0 AND usable in the
+# commercial build. GPL/LGPL/AGPL dependencies would block the commercial
+# licence and are therefore not allowed.
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+  "MPL-2.0",
+]
+confidence-threshold = 0.93
+
+[licenses.private]
+# Workspace crates are AGPL-3.0-only by definition and are not published.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
