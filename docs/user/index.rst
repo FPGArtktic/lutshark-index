@@ -8,5 +8,6 @@ User guide
    :maxdepth: 1
 
    concepts
+   use-cases
    web-ui
    api

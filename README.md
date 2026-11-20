@@ -29,48 +29,105 @@
 >   project can keep offering both licences.
 
 A source-level cross-referencer for Intel/Altera Quartus FPGA projects,
-in the spirit of Bootlin Elixir. It indexes a git repository and serves a
-web UI that answers "what connects to what":
+in the spirit of [Bootlin Elixir](https://elixir.bootlin.com/). Drop git
+repositories into a directory and browse every tag, branch and commit in
+a web UI that answers "what connects to what": which QSF/SDC lines
+constrain a top-level port, where a module is declared and instantiated,
+where a clock is created and used, and what changed between two releases.
 
-- top-level port -> every SDC/QSF line that constrains it (file:line);
-- Verilog wire -> declaration, drivers, loads, instance connections and
-  `include` sites;
-- module/entity -> declaration and every instantiation;
-- navigation through Platform Designer systems (`.qsys`, `.ip`,
-  `_hw.tcl`).
+The primary use case is **code audit for security evaluation** (e.g.
+Common Criteria). Every reference carries a confidence level (`exact`,
+`resolved`, `heuristic`, `unresolved`) and every indexing run produces a
+coverage report, so an auditor can tell a fact from a lead and knows what
+was not looked at. lutshark-index is **not** a netlist or RTL viewer and
+does not do timing analysis.
 
-The primary use case is **code audit for security evaluation**. Every
-reference carries a confidence level (`Exact`, `Resolved`, `Heuristic`,
-`Unresolved`) and every indexing run produces a coverage report.
+## What it does
 
-lutshark-index is **not** a netlist or RTL viewer and does not do timing
-analysis.
+| | |
+|---|---|
+| **Browse like Elixir** | Every repository in `[repos] root` is a project. Switch between `latest`, branches, tags and recent commits in one click; open any commit by id. In a file, the version panel lists only the commits that changed it. |
+| **Cross-references** | Every identifier is a link. Its page lists declarations and every referencing line, grouped by file and coloured by confidence. Opening a file from it marks all uses of the identifier with a bar and a ruler. |
+| **Syntax colouring** | Verilog/SystemVerilog, VHDL and the Tcl-based Quartus files (SDC, QSF, QIP, `_hw.tcl`). |
+| **Tcl sandbox** | SDC/QSF files are *executed* in an own sandboxed Tcl interpreter (no `tclsh`, no Quartus, allow-listed commands only). The *Evaluated* view shows each line as Quartus sees it: variables substituted, loops unrolled. Constraints become references to the ports of the top-level entity; `create_clock` declares clocks. |
+| **Compare versions** | Any two versions: commits in between (message, author, date), changed files with line counts, and per-file diffs side by side or unified, with colouring and links. |
+| **Markdown** | READMEs and `.md` files rendered like on GitHub, safely: raw HTML shown as text, no remote images, links kept inside the browser. |
+| **Coverage** | Per version, every file is `indexed`, `partial`, `skipped` or `failed`, with the reason. |
+| **Secure by default** | No JavaScript, strict CSP; Argon2id passwords, login throttling, roles; HTTPS with TLS 1.3 and post-quantum key exchange (X25519MLKEM768); distroless non-root container with a read-only root file system and no network needs. |
+
+### How an audit question is answered
+
+```mermaid
+flowchart LR
+  A["blinky_top.v<br/>output led"] -- click the name --> B["Identifier page<br/>led"]
+  B -- "click line 32" --> C["blinky.qsf?mark=led<br/>12 lines marked"]
+  B -- "click line 19" --> D["blinky.sdc<br/>Evaluated tab"]
+  D --> E["set_output_delay ... led[0]<br/>... led[9]"]
+  classDef page fill:#e5f0fb,stroke:#1a73c8,color:#1d2329
+  class A,B,C,D,E page
+```
+
+### How a commit is indexed
+
+```mermaid
+flowchart LR
+  R[("repos root<br/>git repositories")] --> G["lutshark-git<br/>files of one commit"]
+  G --> T["tcl frontend<br/>sandboxed Tcl:<br/>SDC QSF QIP _hw.tcl"]
+  G --> L["lexical frontend<br/>HDL, other Tcl"]
+  G --> H["semantic HDL<br/>(planned)"]
+  T --> K["link constraints<br/>to top-level ports"]
+  L --> K
+  H -.-> K
+  K --> S[("index per commit")]
+  S --> W["web UI<br/>and /api/v1"]
+  classDef done fill:#e5f0fb,stroke:#1a73c8,color:#1d2329
+  classDef data fill:#e8f5ee,stroke:#1d8a4e,color:#1d2329
+  classDef todo fill:#f8fafb,stroke:#8d97a1,color:#66707a,stroke-dasharray:4 3
+  class G,T,L,K,W done
+  class R,S data
+  class H todo
+```
 
 ## Screenshots
 
-| Projects (day theme) | Source tree (night theme) |
+More, with explanations, in the [user guide](docs/user/web-ui.rst) and
+the [use cases](docs/user/use-cases.rst).
+
+| Identifier page: a port and its constraints | All uses of `led` marked in the file |
 |---|---|
-| ![Project list](docs/_static/screenshots/projects.png) | ![Directory of a project](docs/_static/screenshots/source-tree.png) |
-| **File view with line anchors** | **Per-file coverage report** |
-| ![SDC file with line numbers](docs/_static/screenshots/source-file.png) | ![Coverage of a commit](docs/_static/screenshots/coverage.png) |
+| ![Identifier page of led with resolved QSF and SDC references](docs/_static/screenshots/ident-port.png) | ![blinky_top.v with the declaration and uses of led marked](docs/_static/screenshots/marked-lines.png) |
+| **SDC evaluated in the Tcl sandbox** | **Source with syntax colouring** |
+| ![Evaluated SDC with substituted variables and unrolled loops](docs/_static/screenshots/tcl-evaluated.png) | ![Verilog file with colouring and identifier links](docs/_static/screenshots/source-file.png) |
+| **Version panel: branches, tags, commits** | **History of one file** |
+| ![Version panel](docs/_static/screenshots/version-panel.png) | ![Version panel listing only commits that changed the file](docs/_static/screenshots/compare-file-history.png) |
+| **Comparing two tags** | **File diff, side by side** |
+| ![Comparison of v1.0 and latest](docs/_static/screenshots/compare.png) | ![Side-by-side diff](docs/_static/screenshots/diff-split.png) |
+| **A clock and its users (night theme)** | **Unified diff (night theme)** |
+| ![Identifier page of clk_50](docs/_static/screenshots/ident-clock.png) | ![Unified diff](docs/_static/screenshots/diff-unified.png) |
+| **Markdown rendered like on GitHub** | **QSF of an HPS design, evaluated** |
+| ![Rendered README](docs/_static/screenshots/markdown.png) | ![Evaluated QSF with 313 commands](docs/_static/screenshots/qsf-evaluated.png) |
+| **Symbol search** | **Coverage of a version** |
+| ![Search results](docs/_static/screenshots/search.png) | ![Coverage report](docs/_static/screenshots/coverage.png) |
+| **Projects** | **Login (local users)** |
+| ![Project list](docs/_static/screenshots/projects.png) | ![Login page](docs/_static/screenshots/login.png) |
 
 ## Status
 
-Early bootstrap. In place:
+Working today: browsing, syntax colouring, the lexical cross-reference
+index (Elixir-style: declarations by pattern, references by name, always
+`heuristic` or `unresolved`), the Tcl sandbox with constraint and clock
+references, comparing versions, the Markdown viewer, coverage reports,
+authentication, HTTPS and the container image. It is tested on the
+bundled Quartus fixtures (`tests/fixtures/quartus/`: plain Verilog,
+nested Platform Designer systems, Cyclone V HPS; all compile in Quartus
+Prime Lite 25.1) and on several public Quartus repositories.
 
-- data model and frontend boundary with confidence levels, provenance
-  and per-file coverage reports;
-- web UI (day/night themes, no JavaScript, strict CSP) and JSON API
-  under `/api/v1/`;
-- authentication: anonymous mode or local users with Argon2id hashes
-  (RFC 9106 parameters), server-side sessions, role-based permissions
-  and failed-login lockouts;
-- HTTPS with TLS 1.3 and hybrid post-quantum key exchange
-  (X25519MLKEM768) via rustls and aws-lc-rs;
-- container image (distroless, non-root, read-only root file system).
-
-The HDL frontends and the Tcl sandbox are stubs that report every input
-file as skipped. No real Quartus project has been indexed yet.
+Not yet: semantic HDL frontends (elaboration, drivers vs. loads,
+`include` links; the SystemVerilog backend is an open decision,
+ADR-0003), Platform Designer navigation (`.qsys`, `.ip`), and the review
+features planned for evaluations: SQLite storage, threaded line comments,
+findings tagged with Common Criteria components, and Markdown/PDF
+reports.
 
 ## Quick start
 
@@ -89,7 +146,7 @@ locally with:
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
-.venv/bin/sphinx-build -W -b html docs docs/_build/html
+.venv/bin/sphinx-build -W -b html docs docs/_build/html   # needs Graphviz (dot)
 ```
 
 ## Licence

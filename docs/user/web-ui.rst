@@ -4,13 +4,16 @@
 Web interface
 =============
 
-The interface is server-rendered and works without JavaScript.
+The interface is rendered on the server and works without JavaScript.
+Every page has a stable URL, so links to a line of a file in a given
+version can be shared in review notes. For step-by-step audit questions,
+see :doc:`use-cases`.
 
 .. figure:: ../_static/screenshots/projects.png
    :alt: Project list with latest commit, tag count and date per project
    :width: 100%
 
-   The project list (day theme).
+   The project list: every git repository in the repositories directory.
 
 Layout
 ------
@@ -22,8 +25,8 @@ Top bar
 Sidebar
    Only the pages your role may open:
 
-   * **Projects**: every repository of the server, with its latest commit
-     and number of tags.
+   * **Projects**: every repository of the server, with its latest commit,
+     number of tags and date.
    * **Symbols**: search results for the text in the search box.
    * **Coverage** (``auditor`` and ``admin``): per-file status of the
      indexed commit with counts and reasons.
@@ -34,49 +37,207 @@ Footer
    Every page links to the exact source code of the running version, as the
    AGPL requires.
 
+URLs
+   ``/p/<project>/<version>/source/<path>`` for files and directories,
+   ``/p/<project>/<version>/ident/<name>`` for identifiers,
+   ``/p/<project>/compare?from=&to=`` for comparisons. ``<version>`` is
+   ``latest``, a branch, a tag or a full commit id. ``#L42`` jumps to
+   line 42.
+
 Browsing source code
 --------------------
 
-Open a project to browse its files, like in Bootlin Elixir. The URL names
-the project, the version and the path, for example
-``/p/neorv32-setups/latest/source/quartus/de0-nano-test-setup/create_project.tcl``,
-so links can be shared. The version selector switches between ``latest``
-(the current commit of the default branch) and every tag while staying on
-the same file. Line numbers are links: ``#L42`` jumps to and highlights
-line 42. Files are always shown as plain text; binary files are not shown.
+Open a project to browse its files, like in Bootlin Elixir. A directory's
+``README.md`` is rendered below its file list.
 
 .. figure:: ../_static/screenshots/source-tree.png
-   :alt: Directory listing with breadcrumbs, version selector and file sizes
+   :alt: Directory listing of demo-blinky with language and size badges
    :width: 100%
 
-   A directory of a project (night theme), with the version selector.
+   A directory with the version selector, *Compare* and *Coverage of this
+   version*.
+
+Files are shown with line numbers and syntax colouring for
+Verilog/SystemVerilog, VHDL and the Tcl-based Quartus files (SDC, QSF, QIP,
+``_hw.tcl``); other text files are shown plain and binary files are not
+shown. Every identifier is a link to its identifier page, and every line
+number is a link to that line.
 
 .. figure:: ../_static/screenshots/source-file.png
-   :alt: SDC file shown with line numbers
+   :alt: Verilog file with syntax colouring and line numbers
    :width: 100%
 
-   A file with linkable line numbers.
+   A Verilog file: keywords, numbers, strings, comments and preprocessor
+   directives are coloured; identifiers are links.
 
-Every identifier in a file is a link. Its page lists where the name is
-declared and every file and line that mentions it, in the version you are
-looking at; switching the version keeps you on the same identifier. Line
-numbers in the reference list are coloured by confidence: solid for
-``heuristic`` (exactly one declaration fits), dashed for ``unresolved``
-(none or several fit; hover for the reason), highlighted for
-instantiations. These links come from a lexical index (ADR-0005): they are
-leads, not proofs. Constraints from SDC/QSF files come from the Tcl
-sandbox instead (see below) and can be ``resolved``.
+Versions
+~~~~~~~~
 
-SDC, QSF, QIP and ``_hw.tcl`` files are executed in the Tcl sandbox
-(ADR-0002, ADR-0006). Their *Evaluated (Tcl sandbox)* tab shows, under
-every source line that did something, the Quartus commands exactly as
-Quartus would see them: variables substituted (``$clk_period`` becomes
-``16.000``), ``foreach``/``for`` loops unrolled into one command per port,
-calls from procs marked with their call site, unknown commands (never
-executed) and Tcl errors. Every port, pin or net those commands name
-becomes a *constraint* reference on the identifier page:
+The version selector opens a panel with ``latest`` (the commit ``HEAD``
+points to), local and remote branches, tags and the most recent commits.
+Choosing one keeps you on the same file or directory. Any commit can also
+be opened by its full id in the URL; it is indexed when first needed.
 
-* ``resolved`` (green) when the QSF names the top-level entity
+.. figure:: ../_static/screenshots/version-panel.png
+   :alt: Version panel with latest, branches, tags and recent commits
+   :width: 100%
+
+   The version panel of a directory.
+
+In a file, the panel lists only the commits that changed that file, so
+that stepping through the history of a file never shows identical
+versions.
+
+.. figure:: ../_static/screenshots/compare-file-history.png
+   :alt: Version panel of blink_div.v listing only the two commits that
+         changed it
+   :width: 100%
+
+   The history of ``blink_div.v``: two of the three commits changed it.
+
+Identifiers and cross-references
+--------------------------------
+
+Clicking an identifier opens its page: where the name is declared and,
+grouped by file, every line that refers to it, in the version you are
+looking at. Switching the version keeps you on the identifier.
+
+.. figure:: ../_static/screenshots/ident-port.png
+   :alt: Identifier page of the port led with resolved QSF and SDC
+         references
+   :width: 100%
+
+   The port ``led``: declared in ``blinky_top.v``, constrained by twelve
+   QSF lines and one SDC line.
+
+Line numbers in the reference list show the confidence of the link (see
+:doc:`concepts`):
+
+* green: ``resolved``, for example a QSF/SDC command executed in the Tcl
+  sandbox whose target is a port of the top-level entity;
+* solid: ``heuristic``, exactly one declaration of that name fits;
+* dashed: ``unresolved``, none or several fit; hover for the reason;
+* blue background: an instantiation.
+
+Clicking a line number opens the file there. The clicked line is
+highlighted in blue, and every other line of that file that declares or
+uses the identifier is marked with an amber bar: solid for declarations,
+light for references. A bar above the file names the identifier, lists
+the marked lines as chips and offers *Clear*; a ruler along the right
+edge of the window has a tick per marked region and jumps there when
+clicked.
+
+.. figure:: ../_static/screenshots/marked-lines.png
+   :alt: Verilog file with the declaration of led and three assignments
+         marked in amber, a bar listing them and ticks on the right edge
+   :width: 100%
+
+   ``blinky_top.v`` opened from the page of ``led``.
+
+The HDL links come from a lexical index (ADR-0005): they are leads, not
+proofs. Constraint and clock links come from the Tcl sandbox and can be
+``resolved``.
+
+Clocks declared with ``create_clock`` or ``create_generated_clock`` are
+identifiers too: the declaration is the line that creates the clock
+(named by ``-name``, or by its first target as in Quartus), and the
+references are every ``-clock``, ``-master_clock``, ``[get_clocks ...]``
+and ``set_clock_groups -group`` that names it.
+
+.. figure:: ../_static/screenshots/ident-clock.png
+   :alt: Identifier page of the clock clk_50 (night theme)
+   :width: 100%
+
+   The clock ``clk_50`` (night theme).
+
+Searching
+~~~~~~~~~
+
+Type part of a name in the search box and press Enter. Matching is
+case-insensitive and finds the text anywhere in the name. Each result shows
+the name, its location as ``file:line:column``, its kind and its language.
+
+.. figure:: ../_static/screenshots/search.png
+   :alt: Search results for clk with ports and clocks
+   :width: 100%
+
+   Searching for ``clk``: ports from several fixtures and the clocks
+   declared in SDC files.
+
+SDC and QSF files: the Tcl sandbox
+----------------------------------
+
+SDC, QSF, QIP and ``_hw.tcl`` files are Tcl programs: their variables,
+loops and procedures decide which ports a constraint really applies to.
+lutshark-index therefore executes them, in its own sandboxed Tcl
+interpreter (ADR-0002, ADR-0006), never with ``tclsh`` or Quartus.
+
+.. graphviz::
+   :caption: How a constraint becomes a link to a port.
+   :alt: Pipeline from an SDC or QSF file through the sandboxed
+         interpreter and the recorded commands to constraint references
+         linked to ports.
+
+   digraph sandbox {
+     rankdir=LR;
+     src [label="blinky.sdc\nblinky.qsf"];
+     subgraph cluster_sb {
+       label="lutshark-tcl sandbox"; style="rounded,dashed"; color="#8d97a1";
+       interp [label="Tcl interpreter\nallow-listed commands only,\nstep/time/size limits"];
+       rec [label="Recorded calls\ncommand, arguments,\nfile:line, proc call sites"];
+       interp -> rec [label="substitute\ncommands"];
+     }
+     refs [label="Constraint references\nport names, clocks"];
+     link [label="Link to ports of\nTOP_LEVEL_ENTITY"];
+     res [label="resolved", fillcolor="#e8f5ee", color="#1d8a4e"];
+     heu [label="heuristic", fillcolor="#f8fafb", color="#66707a"];
+     unr [label="unresolved\n+ reason", fillcolor="#f8fafb", color="#8d97a1", style="rounded,dashed,filled"];
+     src -> interp;
+     rec -> refs -> link;
+     link -> res [label="one port of\nthe top entity"];
+     link -> heu [label="no top entity,\none port anywhere"];
+     link -> unr [label="none, several,\nwildcard"];
+   }
+
+Only the commands on the allow-list exist in the interpreter. Quartus
+commands (``set_location_assignment``, ``create_clock``,
+``set_input_delay``, ``get_ports`` ...) are *substitute commands*: they do
+nothing but record their arguments and location. Anything else the script
+calls is not executed and is reported as unknown.
+
+Tcl-based files have two tabs. *Source* shows the file as written:
+
+.. figure:: ../_static/screenshots/sdc-file.png
+   :alt: SDC file with Tcl syntax colouring
+   :width: 100%
+
+   ``blinky.sdc`` as written, with a variable and a ``for`` loop.
+
+*Evaluated (Tcl sandbox)* shows, under every source line that did
+something, the commands exactly as Quartus would see them: variables
+substituted (``$clk_period`` becomes ``16.000``), ``foreach``/``for`` loops
+unrolled into one command per port, calls from procedures marked with the
+call site, unknown commands and Tcl errors.
+
+.. figure:: ../_static/screenshots/tcl-evaluated.png
+   :alt: Evaluated view of blinky.sdc with substituted variables and
+         unrolled loops
+   :width: 100%
+
+   The same file evaluated: one ``set_output_delay`` per bit of ``led``.
+
+.. figure:: ../_static/screenshots/qsf-evaluated.png
+   :alt: Evaluated view of the QSF of the HPS fixture with 313 recorded
+         commands
+   :width: 100%
+
+   The QSF of the HPS fixture: 313 commands recorded, none unknown, no
+   errors.
+
+Every port, pin or net those commands name becomes a *constraint*
+reference on the identifier page:
+
+* ``resolved`` when the QSF names the top-level entity
   (``TOP_LEVEL_ENTITY``) and exactly one of its ports has that name;
 * ``heuristic`` when no top-level entity is known but exactly one port in
   the whole version has that name;
@@ -84,58 +245,77 @@ becomes a *constraint* reference on the identifier page:
   ``key[*]``/``*sync*``, or hierarchical paths); the reason is shown when
   hovering the line number.
 
-Code is coloured by syntax for Verilog/SystemVerilog, VHDL and Tcl-based
-files (SDC, QSF, QIP, ``_hw.tcl``).
-
 Comparing versions
 ------------------
 
 *Compare* (next to the version selector) opens a comparison of two
 versions: any ``latest``, branch, tag or commit on either side, chosen from
-the same kind of panel; the arrow button swaps them. Above the files it
-shows the commits in between with title, author and date (each opens a
-comparison of that single commit); when the two versions are exactly one
-commit apart, it shows that commit's full message, author, e-mail, date
-and parent instead. The page lists every
+the same kind of panel; the arrow button swaps them.
+
+.. figure:: ../_static/screenshots/compare.png
+   :alt: Comparison of v1.0 and latest with commits and changed files
+   :width: 100%
+
+   Comparing ``v1.0`` with ``latest``: two commits, five files.
+
+Above the files the page shows the commits in between with title, author
+and date (each opens a comparison of that single commit); when the two
+versions are exactly one commit apart, it shows that commit's full
+message, author, e-mail, date and parent instead. The page lists every
 added, deleted and modified file with the number of added and removed
-lines. Opening a file shows a graphical diff, side by side or unified,
-with syntax colouring, clickable identifiers and line numbers that link to
-the file in that version; it lists only the commits of the range that
-changed this file, and its version panels offer only such commits. Unchanged stretches are folded; *Whole file*
-shows everything. Binary and very large files are reported but not
-compared line by line.
+lines.
+
+Opening a file shows a graphical diff with syntax colouring, clickable
+identifiers and line numbers that link to the file in that version. It
+lists only the commits of the range that changed this file, and its
+version panels offer only such commits. Unchanged stretches are folded;
+*Whole file* shows everything. Binary and very large files are reported
+but not compared line by line.
+
+.. figure:: ../_static/screenshots/diff-split.png
+   :alt: Side-by-side diff of blinky_top.v
+   :width: 100%
+
+   Side by side.
+
+.. figure:: ../_static/screenshots/diff-unified.png
+   :alt: Unified diff of blinky_top.v (night theme)
+   :width: 100%
+
+   Unified (night theme).
 
 Markdown
 --------
 
 Markdown is rendered like on GitHub: a directory's ``README.md`` appears
 below its file list, and ``.md`` files open rendered with a
-*Rendered / Source* switch. Because repositories are untrusted, raw HTML in
-Markdown is shown as text, only ``http(s)``, ``mailto`` and relative links
-are kept (relative links open in the source browser of the same version),
-and images are never loaded: they become links to the image file. Viewing
-a README therefore never contacts another server.
+*Rendered / Source* switch. Tables, task lists, footnotes and GitHub alerts
+are supported.
 
-The version selector lists ``latest``, local and remote branches, tags and
-the most recent commits; any commit can also be opened by its full id in
-the URL and is indexed when first needed.
+.. figure:: ../_static/screenshots/markdown.png
+   :alt: Rendered README of the Quartus test fixtures with a table
+   :width: 100%
 
-Auditors also get a *Coverage of this version* link that lists what the
-indexer did with every file of that commit.
+   The README of the test fixtures, rendered.
+
+Because repositories are untrusted, raw HTML in Markdown is shown as text
+(HTML comments are hidden, as on GitHub), only ``http(s)``, ``mailto`` and
+relative links are kept (relative links open in the source browser of the
+same version), and images are never loaded: they become links to the image
+file. Viewing a README therefore never contacts another server.
+
+Coverage
+--------
+
+Auditors get a *Coverage of this version* link that lists what the indexer
+did with every file of that commit: ``indexed``, ``partial``, ``skipped``
+or ``failed``, with the reason.
 
 .. figure:: ../_static/screenshots/coverage.png
    :alt: Coverage report with counts per status and a reason per file
    :width: 100%
 
-   Coverage of a commit: every file with its status and reason. While the
-   frontends are stubs, HDL files are reported as skipped.
-
-Searching
----------
-
-Type part of a name in the search box and press Enter. Matching is
-case-insensitive and finds the text anywhere in the name. Each result shows
-the name, its location as ``file:line:column``, its kind and its language.
+   Coverage of a commit: every file with its status and reason.
 
 Day and night themes
 --------------------
@@ -143,6 +323,19 @@ Day and night themes
 The sun/moon button in the top bar switches between the day and night
 themes. The choice is stored in a cookie (``lutshark_theme``) for one year.
 Without a choice, the interface follows the operating system setting.
+
+.. figure:: ../_static/screenshots/source-file-dark.png
+   :alt: The Verilog file of the earlier screenshot in the night theme
+   :width: 100%
+
+   The night theme.
+
+.. figure:: ../_static/screenshots/fixture-tree.png
+   :alt: Directory of the Quartus fixtures with its rendered README in the
+         night theme
+   :width: 100%
+
+   A directory with its README in the night theme.
 
 Signing in
 ----------
@@ -152,3 +345,22 @@ name and password. After several failed attempts for the same user name or
 from the same address, further attempts are refused for a while (the page
 says how long); the lockout grows with repeated failures. Sessions end after
 the configured lifetime or when you log out.
+
+.. figure:: ../_static/screenshots/login.png
+   :alt: Login form with user and password fields
+   :width: 100%
+
+   The login page.
+
+About
+-----
+
+The *About* page shows the version and the git commit of the running build
+and links to its source code (AGPL section 13); the same data is available
+as JSON from ``/api/v1/about``.
+
+.. figure:: ../_static/screenshots/about.png
+   :alt: About page with version, commit and source link
+   :width: 100%
+
+   About this build.
