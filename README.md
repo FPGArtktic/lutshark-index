@@ -5,6 +5,29 @@
 
 🇵🇱 **Proudly developed in Poland**
 
+> **Licence TL;DR** (summary only; `LICENSE` and `COMMERCIAL.md` are
+> binding)
+>
+> - **Free software under AGPL-3.0-only.** Use, study, modify and share
+>   it, including commercially, as long as you keep it under the AGPL.
+> - **Network use counts as distribution.** If you run a *modified*
+>   version as a service for others, you must offer them its source code
+>   (AGPL section 13). The built-in footer link to the source of the
+>   running version does this; point `server.source_url` at your fork.
+> - **Your designs stay yours.** The AGPL covers lutshark-index itself;
+>   the projects you index are input data and do not become subject to
+>   it. Running an unmodified copy internally needs nothing extra.
+> - **Commercial licence** for anyone who cannot accept the AGPL (closed
+>   modifications, embedding in proprietary products or services). Ask
+>   the copyright holder, see `COMMERCIAL.md`.
+> - **Free commercial licence** for non-commercial use by open-source
+>   projects and universities worldwide, and by state administration,
+>   military and police organisations belonging to the Republic of
+>   Poland. This is the copyright holder's policy, not an extra AGPL
+>   condition.
+> - **Contributions** need a DCO `Signed-off-by` and a signed CLA, so the
+>   project can keep offering both licences.
+
 A source-level cross-referencer for Intel/Altera Quartus FPGA projects,
 in the spirit of Bootlin Elixir. It indexes a git repository and serves a
 web UI that answers "what connects to what":
