@@ -3,14 +3,25 @@
 
 //! HTML rendering.
 //!
+//! The UI is server-rendered and works without JavaScript, so the
+//! Content-Security-Policy can forbid scripts entirely. The stylesheet is
+//! served from `/static/style.css`; inline SVG icons are part of the markup.
+//!
 //! Every value that is not a literal in this file goes through [`escape`].
 //! Source code and names from indexed repositories are text, never HTML.
 
 use std::fmt::Write as _;
 
-use lutshark_auth::Principal;
+use axum::http::{HeaderMap, header};
+use lutshark_auth::{Permission, Principal};
 
 use crate::About;
+
+/// The stylesheet served at `/static/style.css`.
+pub const STYLESHEET: &str = include_str!("../static/style.css");
+
+/// Name of the theme preference cookie.
+pub const THEME_COOKIE: &str = "lutshark_theme";
 
 /// Escapes text for use in HTML element content and quoted attributes.
 #[must_use]
@@ -29,45 +40,234 @@ pub fn escape(text: &str) -> String {
     out
 }
 
-const STYLE: &str = "body{font-family:sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem}\
-table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.2rem .5rem;text-align:left}\
-footer{margin-top:3rem;font-size:.85rem;color:#555}code{font-family:monospace}";
+/// Colour theme chosen by the user.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Theme {
+    /// Follow the operating system (`prefers-color-scheme`).
+    #[default]
+    Auto,
+    /// Day theme.
+    Light,
+    /// Night theme.
+    Dark,
+}
+
+impl Theme {
+    /// Parses a cookie or form value; anything unknown is [`Theme::Auto`].
+    #[must_use]
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "light" => Self::Light,
+            "dark" => Self::Dark,
+            _ => Self::Auto,
+        }
+    }
+
+    /// Cookie value.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    /// Reads the theme cookie of a request.
+    #[must_use]
+    pub fn from_headers(headers: &HeaderMap) -> Self {
+        headers
+            .get_all(header::COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(';'))
+            .filter_map(|kv| kv.trim().split_once('='))
+            .find(|(k, _)| *k == THEME_COOKIE)
+            .map_or(Self::Auto, |(_, v)| Self::parse(v))
+    }
+}
+
+/// Sidebar entries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nav {
+    /// Symbol search (`/`).
+    Search,
+    /// Coverage report (`/coverage`).
+    Coverage,
+    /// Build and licence information (`/about`).
+    About,
+    /// No sidebar (login page).
+    None,
+}
+
+/// Everything around the page content.
+#[derive(Debug, Clone, Copy)]
+pub struct Chrome<'a> {
+    /// Who is looking; `None` hides the user box and the navigation.
+    pub principal: Option<&'a Principal>,
+    /// Selected theme.
+    pub theme: Theme,
+    /// Build facts for the footer.
+    pub about: &'a About,
+    /// Active sidebar entry.
+    pub nav: Nav,
+    /// Path of this page, used to return here after a theme change.
+    pub path: &'a str,
+    /// Current search text, shown in the top bar.
+    pub query: &'a str,
+}
+
+/// Small hand-drawn icons (24x24, stroke based).
+pub mod icon {
+    /// Magnifier.
+    pub const SEARCH: &str = "<circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"M20 20l-4-4\"/>";
+    /// Bar chart.
+    pub const COVERAGE: &str = "<path d=\"M4 20V10M10 20V4M16 20v-7M22 20H2\"/>";
+    /// Circled "i".
+    pub const ABOUT: &str = "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v6M12 7.5v.5\"/>";
+    /// Sun.
+    pub const SUN: &str = "<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4\"/>";
+    /// Crescent moon.
+    pub const MOON: &str = "<path d=\"M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z\"/>";
+    /// Chip outline, the logo.
+    pub const CHIP: &str = "<rect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"1.5\"/><path d=\"M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4\"/>";
+    /// Port / pin.
+    pub const PORT: &str = "<path d=\"M3 12h10\"/><circle cx=\"16\" cy=\"12\" r=\"3\"/>";
+    /// Module box.
+    pub const MODULE: &str =
+        "<rect x=\"4\" y=\"5\" width=\"16\" height=\"14\" rx=\"1.5\"/><path d=\"M4 9h16\"/>";
+    /// Wire.
+    pub const NET: &str = "<path d=\"M2 16h6l3-8h6l3 8h2\"/>";
+    /// Generic symbol.
+    pub const SYMBOL: &str = "<path d=\"M8 4L4 12l4 8M16 4l4 8-4 8\"/>";
+    /// Log out arrow.
+    pub const LOGOUT: &str = "<path d=\"M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10\"/>";
+}
+
+/// Renders an icon.
+#[must_use]
+pub fn svg(paths: &str) -> String {
+    format!(
+        "<svg class=\"ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" \
+         stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" \
+         stroke-linejoin=\"round\">{paths}</svg>"
+    )
+}
+
+fn theme_toggle(chrome: &Chrome<'_>) -> String {
+    // Two buttons; CSS shows the one that switches away from the theme in
+    // effect (which in auto mode only the browser knows).
+    format!(
+        "<form method=\"post\" action=\"/theme\" class=\"theme-toggle\">\
+         <input type=\"hidden\" name=\"back\" value=\"{back}\">\
+         <button class=\"icon-btn to-dark\" name=\"theme\" value=\"dark\" title=\"Night theme\">{moon}</button>\
+         <button class=\"icon-btn to-light\" name=\"theme\" value=\"light\" title=\"Day theme\">{sun}</button>\
+         </form>",
+        back = escape(chrome.path),
+        moon = svg(icon::MOON),
+        sun = svg(icon::SUN),
+    )
+}
+
+fn top_bar(chrome: &Chrome<'_>) -> String {
+    let mut search = String::new();
+    if chrome.principal.is_some_and(|p| p.can(Permission::Search)) {
+        let _ = write!(
+            search,
+            "<form class=\"search\" method=\"get\" action=\"/\" role=\"search\">{icon}\
+             <input name=\"q\" value=\"{q}\" placeholder=\"Search ports, nets, modules...\" \
+             aria-label=\"Search symbols\" autocomplete=\"off\"></form>",
+            icon = svg(icon::SEARCH),
+            q = escape(chrome.query),
+        );
+    }
+    let mut user = String::new();
+    if let Some(p) = chrome.principal {
+        let name = p.user.as_deref().unwrap_or("anonymous");
+        let initial = name
+            .chars()
+            .next()
+            .unwrap_or('?')
+            .to_uppercase()
+            .to_string();
+        let _ = write!(
+            user,
+            "<div class=\"user\"><span class=\"avatar\">{}</span>\
+             <span class=\"who\"><span>{}</span><small>{}</small></span>",
+            escape(&initial),
+            escape(name),
+            escape(p.role.as_str()),
+        );
+        if p.user.is_some() {
+            let _ = write!(
+                user,
+                "<form method=\"post\" action=\"/logout\"><button class=\"icon-btn\" \
+                 title=\"Log out\">{}</button></form>",
+                svg(icon::LOGOUT)
+            );
+        }
+        user.push_str("</div>");
+    }
+    format!(
+        "<header class=\"topbar\"><a class=\"brand\" href=\"/\">{chip}<span>lutshark</span></a>\
+         {search}<div class=\"spacer\"></div>{toggle}{user}</header>",
+        chip = svg(icon::CHIP),
+        toggle = theme_toggle(chrome),
+    )
+}
+
+fn sidebar(chrome: &Chrome<'_>) -> String {
+    let Some(p) = chrome.principal else {
+        return String::new();
+    };
+    let mut s = String::from("<nav class=\"sidebar\">");
+    let mut item = |nav: Nav, href: &str, ico: &str, label: &str| {
+        let active = if chrome.nav == nav {
+            " class=\"active\" aria-current=\"page\""
+        } else {
+            ""
+        };
+        let _ = write!(
+            s,
+            "<a href=\"{href}\"{active}>{}<span>{label}</span></a>",
+            svg(ico)
+        );
+    };
+    item(Nav::Search, "/", icon::SEARCH, "Symbols");
+    if p.can(Permission::ViewCoverage) {
+        item(Nav::Coverage, "/coverage", icon::COVERAGE, "Coverage");
+    }
+    item(Nav::About, "/about", icon::ABOUT, "About");
+    s.push_str("</nav>");
+    s
+}
 
 /// Renders a complete page. `body` must already be escaped HTML.
 ///
 /// The footer with the link to the Corresponding Source (AGPL section 13)
 /// is part of every page and must not be removed.
 #[must_use]
-pub fn page(title: &str, principal: Option<&Principal>, about: &About, body: &str) -> String {
-    let mut user = String::new();
-    if let Some(p) = principal {
-        match &p.user {
-            Some(name) => {
-                let _ = write!(
-                    user,
-                    "<p>Signed in as <strong>{}</strong> ({}). \
-                     <form method=\"post\" action=\"/logout\" style=\"display:inline\">\
-                     <button type=\"submit\">Log out</button></form></p>",
-                    escape(name),
-                    escape(p.role.as_str()),
-                );
-            }
-            None => {
-                let _ = write!(
-                    user,
-                    "<p>Anonymous access ({}).</p>",
-                    escape(p.role.as_str())
-                );
-            }
-        }
-    }
+pub fn page(title: &str, chrome: &Chrome<'_>, body: &str) -> String {
+    let theme_attr = match chrome.theme {
+        Theme::Auto => String::new(),
+        t => format!(" data-theme=\"{}\"", t.as_str()),
+    };
+    let layout = if chrome.nav == Nav::None {
+        "layout bare"
+    } else {
+        "layout"
+    };
     format!(
-        "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
-         <title>{title} - lutshark-index</title><style>{STYLE}</style></head>\
-         <body><header><h1><a href=\"/\">lutshark-index</a></h1>{user}</header>\
-         <main><h2>{title}</h2>{body}</main>{footer}</body></html>\n",
+        "<!DOCTYPE html>\n<html lang=\"en\"{theme_attr}><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+         <meta name=\"color-scheme\" content=\"light dark\">\
+         <title>{title} · lutshark-index</title>\
+         <link rel=\"stylesheet\" href=\"/static/style.css\"></head>\
+         <body>{top}<div class=\"{layout}\">{side}<main>{body}{footer}</main></div></body></html>\n",
         title = escape(title),
-        footer = footer(about),
+        top = top_bar(chrome),
+        side = sidebar(chrome),
+        footer = footer(chrome.about),
     )
 }
 
@@ -85,6 +285,16 @@ pub fn footer(about: &About) -> String {
     )
 }
 
+/// Whether `back` is a safe local path to redirect to after a theme
+/// change (no scheme, no `//host`, no backslash or control characters).
+#[must_use]
+pub fn is_local_path(back: &str) -> bool {
+    back.starts_with('/')
+        && !back.starts_with("//")
+        && back.len() <= 2048
+        && !back.chars().any(|c| c == '\\' || c.is_control())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,5 +305,29 @@ mod tests {
             escape("<script>alert(\"x\")</script>&'"),
             "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;&amp;&#39;"
         );
+    }
+
+    #[test]
+    fn theme_values() {
+        assert_eq!(Theme::parse("dark"), Theme::Dark);
+        assert_eq!(Theme::parse("light"), Theme::Light);
+        assert_eq!(Theme::parse("<x>"), Theme::Auto);
+    }
+
+    #[test]
+    fn only_local_paths_are_redirect_targets() {
+        for ok in ["/", "/coverage", "/?q=clk"] {
+            assert!(is_local_path(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "//evil.example",
+            "https://evil.example",
+            "/\\evil",
+            "/\nx",
+            "x",
+        ] {
+            assert!(!is_local_path(bad), "{bad:?}");
+        }
     }
 }

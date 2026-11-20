@@ -16,7 +16,7 @@ use lutshark_store::StoreError;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::html::{escape, page};
+use crate::html::{self, Chrome, Nav, THEME_COOKIE, Theme, escape, icon, page, svg};
 use crate::{AppState, Denied, SESSION_COOKIE, access, session_token};
 
 /// Maximum number of search results per request.
@@ -27,8 +27,12 @@ pub(crate) fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/", get(index_page))
+        .route("/coverage", get(coverage_page))
+        .route("/about", get(about_page))
         .route("/login", get(login_page).post(login_submit))
         .route("/logout", post(logout))
+        .route("/theme", post(set_theme))
+        .route("/static/style.css", get(stylesheet))
         .route("/api/v1/about", get(about))
         .route("/api/v1/whoami", get(whoami))
         .route("/api/v1/symbols", get(symbols))
@@ -42,7 +46,7 @@ async fn security_headers(mut res: Response) -> Response {
     h.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(
-            "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; \
+            "default-src 'none'; style-src 'self'; form-action 'self'; \
              frame-ancestors 'none'; base-uri 'none'",
         ),
     );
@@ -75,25 +79,47 @@ fn api_denied(d: &Denied) -> Response {
     }
 }
 
-fn page_denied(state: &AppState, d: &Denied) -> Response {
+fn chrome<'a>(state: &'a AppState, headers: &HeaderMap, nav: Nav, path: &'a str) -> Chrome<'a> {
+    Chrome {
+        principal: None,
+        theme: Theme::from_headers(headers),
+        about: &state.about,
+        nav,
+        path,
+        query: "",
+    }
+}
+
+fn message(title: &str, text: &str) -> String {
+    format!(
+        "<h1>{}</h1><div class=\"card pad\"><p>{}</p></div>",
+        escape(title),
+        escape(text)
+    )
+}
+
+fn page_denied(state: &AppState, headers: &HeaderMap, d: &Denied) -> Response {
+    let c = chrome(state, headers, Nav::None, "/");
     match d {
         Denied::Unauthenticated => Redirect::to("/login").into_response(),
         Denied::Forbidden(p) => (
             StatusCode::FORBIDDEN,
             Html(page(
                 "Forbidden",
-                None,
-                &state.about,
-                &format!(
-                    "<p>Your role lacks the permission <code>{}</code>.</p>",
-                    escape(permission_name(*p))
+                &c,
+                &message(
+                    "Forbidden",
+                    &format!(
+                        "Your role lacks the permission \"{}\".",
+                        permission_name(*p)
+                    ),
                 ),
             )),
         )
             .into_response(),
         Denied::Internal => (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Html(page("Error", None, &state.about, "<p>Internal error.</p>")),
+            Html(page("Error", &c, &message("Error", "Internal error."))),
         )
             .into_response(),
     }
@@ -282,6 +308,51 @@ fn enum_name<T: Serialize>(v: &T) -> String {
         .unwrap_or_default()
 }
 
+async fn stylesheet() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "text/css; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        html::STYLESHEET,
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct ThemeForm {
+    theme: String,
+    #[serde(default)]
+    back: String,
+}
+
+async fn set_theme(Form(form): Form<ThemeForm>) -> Response {
+    let theme = Theme::parse(&form.theme);
+    let back = if html::is_local_path(&form.back) {
+        form.back.as_str()
+    } else {
+        "/"
+    };
+    let mut res = Redirect::to(back).into_response();
+    let cookie = format!(
+        "{THEME_COOKIE}={}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax",
+        theme.as_str()
+    );
+    if let Ok(v) = HeaderValue::from_str(&cookie) {
+        res.headers_mut().insert(header::SET_COOKIE, v);
+    }
+    res
+}
+
+fn symbol_icon(kind: &str) -> &'static str {
+    match kind {
+        "port" => icon::PORT,
+        "module" | "entity" | "architecture" | "package" | "interface" | "instance" => icon::MODULE,
+        "net" | "variable" => icon::NET,
+        _ => icon::SYMBOL,
+    }
+}
+
 async fn index_page(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -289,83 +360,212 @@ async fn index_page(
 ) -> Response {
     let principal = match access(&state, &headers, Some(Permission::Browse)) {
         Ok(p) => p,
-        Err(d) => return page_denied(&state, &d),
+        Err(d) => return page_denied(&state, &headers, &d),
     };
-    let mut body = String::new();
-    let latest = state.store.latest_commit().ok().flatten();
-    match &latest {
-        Some(c) => {
+    let path = if params.q.is_empty() {
+        "/".to_owned()
+    } else {
+        format!("/?q={}", url_encode(&params.q))
+    };
+    let mut c = chrome(&state, &headers, Nav::Search, &path);
+    c.principal = Some(&principal);
+    c.query = &params.q;
+
+    let mut body = String::from("<h1>Symbols</h1>");
+    match state.store.latest_commit().ok().flatten() {
+        Some(commit) => {
             let _ = write!(
                 body,
-                "<p>Indexed commit: <code>{}</code></p>",
-                escape(c.as_str())
+                "<p class=\"subtitle\">Indexed commit <code>{}</code></p>",
+                escape(commit.as_str())
             );
         }
-        None => body.push_str("<p>No commit has been indexed yet.</p>"),
+        None => body.push_str("<p class=\"subtitle\">No commit has been indexed yet.</p>"),
     }
-    if principal.can(Permission::Search) {
-        let _ = write!(
-            body,
-            "<form method=\"get\" action=\"/\"><label>Symbol <input name=\"q\" value=\"{}\"></label> \
-             <button type=\"submit\">Search</button></form>",
-            escape(&params.q)
-        );
-        if !params.q.is_empty() {
-            body.push_str(&render_results(&state, &params));
+    if !principal.can(Permission::Search) {
+        body.push_str(&empty_state(icon::SEARCH, "Your role cannot search."));
+    } else if params.q.is_empty() {
+        body.push_str(&empty_state(
+            icon::SEARCH,
+            "Type a port, net, module or entity name in the search bar.",
+        ));
+    } else {
+        body.push_str(&render_results(&state, &params));
+    }
+    Html(page("Symbols", &c, &body)).into_response()
+}
+
+fn empty_state(ico: &str, text: &str) -> String {
+    format!(
+        "<div class=\"card empty\">{}<div>{}</div></div>",
+        svg(ico),
+        escape(text)
+    )
+}
+
+fn url_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(b));
+        } else {
+            let _ = write!(out, "%{b:02X}");
         }
     }
-    Html(page("Index", Some(&principal), &state.about, &body)).into_response()
+    out
 }
 
 fn render_results(state: &AppState, params: &SearchParams) -> String {
     let Ok(result) = search(state, params) else {
-        return "<p>Search failed.</p>".to_owned();
+        return empty_state(icon::ABOUT, "Search failed.");
     };
     if result.symbols.is_empty() {
-        return format!(
-            "<p>No symbol matches <code>{}</code>.</p>",
-            escape(&params.q)
+        return empty_state(
+            icon::SEARCH,
+            &format!("No symbol matches \"{}\".", params.q),
         );
     }
-    let mut s = String::from(
-        "<table><thead><tr><th>Name</th><th>Kind</th><th>Location</th></tr></thead><tbody>",
-    );
+    let mut s = String::from("<ul class=\"card list\">");
     for sym in &result.symbols {
+        let kind = enum_name(&sym.kind);
         let _ = write!(
             s,
-            "<tr><td><code>{}</code></td><td>{}</td><td><code>{}</code></td></tr>",
-            escape(&sym.name),
-            escape(&enum_name(&sym.kind)),
-            escape(&sym.location.to_string()),
+            "<li><span class=\"tile\">{ico}</span>\
+             <span><span class=\"name\">{name}</span><br><span class=\"loc\">{loc}</span></span>\
+             <span class=\"meta\"><span class=\"badge\">{kind}</span>\
+             <span class=\"badge\">{lang}</span></span></li>",
+            ico = svg(symbol_icon(&kind)),
+            name = escape(&sym.name),
+            loc = escape(&sym.location.to_string()),
+            kind = escape(&kind),
+            lang = escape(&enum_name(&sym.language)),
         );
     }
-    s.push_str("</tbody></table>");
+    s.push_str("</ul>");
     s
 }
 
-fn login_form(state: &AppState, error: Option<&str>) -> String {
+async fn coverage_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<CoverageParams>,
+) -> Response {
+    let principal = match access(&state, &headers, Some(Permission::ViewCoverage)) {
+        Ok(p) => p,
+        Err(d) => return page_denied(&state, &headers, &d),
+    };
+    let mut c = chrome(&state, &headers, Nav::Coverage, "/coverage");
+    c.principal = Some(&principal);
+    let mut body = String::from("<h1>Coverage</h1>");
+    let commit = resolve_commit(&state, params.commit.as_deref())
+        .ok()
+        .flatten();
+    let Some(commit) = commit else {
+        body.push_str(&empty_state(
+            icon::COVERAGE,
+            "No commit has been indexed yet.",
+        ));
+        return Html(page("Coverage", &c, &body)).into_response();
+    };
+    let Ok(report) = state.store.coverage(&commit) else {
+        body.push_str(&empty_state(icon::COVERAGE, "Coverage is not available."));
+        return Html(page("Coverage", &c, &body)).into_response();
+    };
+    let sum = report.summary();
+    let _ = write!(
+        body,
+        "<p class=\"subtitle\">Commit <code>{}</code>: what happened to every file</p>\
+         <div class=\"stats\">\
+         <div class=\"card stat indexed\"><b>{}</b><span>indexed</span></div>\
+         <div class=\"card stat partial\"><b>{}</b><span>partial</span></div>\
+         <div class=\"card stat skipped\"><b>{}</b><span>skipped</span></div>\
+         <div class=\"card stat failed\"><b>{}</b><span>failed</span></div></div>",
+        escape(commit.as_str()),
+        sum.indexed,
+        sum.partial,
+        sum.skipped,
+        sum.failed
+    );
+    body.push_str(
+        "<div class=\"card\"><table class=\"grid\"><thead><tr><th>File</th><th>Language</th>\
+         <th>Status</th><th>Reason</th></tr></thead><tbody>",
+    );
+    for e in &report.entries {
+        let status = enum_name(&e.status);
+        let status = if status.is_empty() {
+            serde_json::to_value(&e.status)
+                .ok()
+                .and_then(|v| v.get("status").and_then(|s| s.as_str().map(str::to_owned)))
+                .unwrap_or_default()
+        } else {
+            status
+        };
+        let _ = write!(
+            body,
+            "<tr><td><code>{}</code></td><td>{}</td><td><span class=\"badge {cls}\">{cls}</span></td><td>{}</td></tr>",
+            escape(e.path.as_str()),
+            escape(&e.language.map(|l| enum_name(&l)).unwrap_or_default()),
+            escape(e.status.reason().unwrap_or("")),
+            cls = escape(&status),
+        );
+    }
+    body.push_str("</tbody></table></div>");
+    Html(page("Coverage", &c, &body)).into_response()
+}
+
+async fn about_page(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let principal = match access(&state, &headers, None) {
+        Ok(p) => Some(p),
+        Err(Denied::Unauthenticated) => None,
+        Err(d) => return page_denied(&state, &headers, &d),
+    };
+    let mut c = chrome(&state, &headers, Nav::About, "/about");
+    c.principal = principal.as_ref();
+    if principal.is_none() {
+        c.nav = Nav::None;
+    }
+    let a = &state.about;
+    let body = format!(
+        "<h1>About</h1><div class=\"card pad\"><dl class=\"kv\">\
+         <dt>Version</dt><dd>{version}</dd>\
+         <dt>Commit</dt><dd><code>{commit}</code></dd>\
+         <dt>Source code</dt><dd><a href=\"{link}\" rel=\"noopener\">{link}</a></dd>\
+         <dt>Licence</dt><dd>{license} (GNU Affero General Public License v3.0 only); \
+         a commercial licence is also available</dd>\
+         <dt>JSON</dt><dd><a href=\"/api/v1/about\"><code>/api/v1/about</code></a></dd>\
+         </dl></div>",
+        version = escape(&a.version),
+        commit = escape(&a.commit),
+        link = escape(&a.source_link),
+        license = escape(&a.license),
+    );
+    Html(page("About", &c, &body)).into_response()
+}
+
+fn login_form(state: &AppState, headers: &HeaderMap, error: Option<&str>) -> String {
     let err = error.map_or(String::new(), |e| {
-        format!("<p role=\"alert\"><strong>{}</strong></p>", escape(e))
+        format!("<div class=\"alert\" role=\"alert\">{}</div>", escape(e))
     });
+    let c = chrome(state, headers, Nav::None, "/login");
     page(
         "Log in",
-        None,
-        &state.about,
+        &c,
         &format!(
-            "{err}<form method=\"post\" action=\"/login\">\
-             <p><label>User <input name=\"username\" autocomplete=\"username\" required></label></p>\
-             <p><label>Password <input name=\"password\" type=\"password\" \
-             autocomplete=\"current-password\" required></label></p>\
-             <p><button type=\"submit\">Log in</button></p></form>"
+            "<div class=\"card login\"><h1>Log in</h1>{err}\
+             <form method=\"post\" action=\"/login\">\
+             <label class=\"field\">User<input name=\"username\" autocomplete=\"username\" required autofocus></label>\
+             <label class=\"field\">Password<input name=\"password\" type=\"password\" \
+             autocomplete=\"current-password\" required></label>\
+             <button class=\"btn wide\" type=\"submit\">Log in</button></form></div>"
         ),
     )
 }
 
-async fn login_page(State(state): State<AppState>) -> Response {
+async fn login_page(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if state.auth.mode() == AuthMode::None {
         return Redirect::to("/").into_response();
     }
-    Html(login_form(&state, None)).into_response()
+    Html(login_form(&state, &headers, None)).into_response()
 }
 
 #[derive(Deserialize)]
@@ -385,7 +585,11 @@ fn session_cookie(state: &AppState, value: &str, max_age: u64) -> String {
     )
 }
 
-async fn login_submit(State(state): State<AppState>, Form(form): Form<LoginForm>) -> Response {
+async fn login_submit(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Form(form): Form<LoginForm>,
+) -> Response {
     // Argon2 is CPU bound; keep it off the async worker threads.
     let auth = state.auth.clone();
     let result = tokio::task::spawn_blocking(move || auth.login(&form.username, &form.password))
@@ -402,7 +606,7 @@ async fn login_submit(State(state): State<AppState>, Form(form): Form<LoginForm>
                     res.headers_mut().insert(header::SET_COOKIE, v);
                     res
                 }
-                Err(_) => page_denied(&state, &Denied::Internal),
+                Err(_) => page_denied(&state, &headers, &Denied::Internal),
             }
         }
         Err(AuthError::LoginDisabled) => Redirect::to("/").into_response(),
@@ -410,13 +614,17 @@ async fn login_submit(State(state): State<AppState>, Form(form): Form<LoginForm>
             tracing::warn!("login failed");
             (
                 StatusCode::UNAUTHORIZED,
-                Html(login_form(&state, Some("Invalid user name or password."))),
+                Html(login_form(
+                    &state,
+                    &headers,
+                    Some("Invalid user name or password."),
+                )),
             )
                 .into_response()
         }
         Err(e) => {
             tracing::error!(error = %e, "login error");
-            page_denied(&state, &Denied::Internal)
+            page_denied(&state, &headers, &Denied::Internal)
         }
     }
 }
@@ -426,7 +634,7 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
         && let Err(e) = state.auth.logout(&token)
     {
         tracing::error!(error = %e, "logout failed");
-        return page_denied(&state, &Denied::Internal);
+        return page_denied(&state, &headers, &Denied::Internal);
     }
     let target = match state.auth.mode() {
         AuthMode::None => "/",

@@ -308,3 +308,99 @@ async fn logged_in_viewer_is_forbidden_from_coverage() {
     let (status, _, _) = send(&app, get_with_cookie("/api/v1/coverage", &cookie)).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+// ----- UI -----------------------------------------------------------------
+
+fn post_form(uri: &str, body: &str) -> Request<Body> {
+    Request::builder()
+        .method("POST")
+        .uri(uri)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(body.to_owned()))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn csp_forbids_scripts_and_inline_styles() {
+    let (_, headers, _) = send(&app(AuthConfig::default()), get("/")).await;
+    let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+    assert!(csp.contains("default-src 'none'"));
+    assert!(!csp.contains("unsafe-inline"));
+    assert!(!csp.contains("script-src"));
+}
+
+#[tokio::test]
+async fn stylesheet_is_served() {
+    let (status, headers, body) = send(&app(AuthConfig::default()), get("/static/style.css")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        headers[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("text/css")
+    );
+    assert!(body.contains("prefers-color-scheme"));
+}
+
+#[tokio::test]
+async fn theme_toggle_sets_cookie_and_returns() {
+    let app = app(AuthConfig::default());
+    let (status, headers, _) =
+        send(&app, post_form("/theme", "theme=dark&back=%2F%3Fq%3Dclk")).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers[header::LOCATION], "/?q=clk");
+    let set = headers[header::SET_COOKIE].to_str().unwrap();
+    assert!(set.starts_with("lutshark_theme=dark"));
+
+    let (_, _, body) = send(&app, get_with_cookie("/", "lutshark_theme=dark")).await;
+    assert!(body.contains("<html lang=\"en\" data-theme=\"dark\">"));
+    let (_, _, body) = send(&app, get_with_cookie("/", "lutshark_theme=<x>")).await;
+    assert!(body.contains("<html lang=\"en\">"));
+}
+
+#[tokio::test]
+async fn theme_toggle_is_not_an_open_redirect() {
+    let app = app(AuthConfig::default());
+    for back in [
+        "%2F%2Fevil.example",
+        "https%3A%2F%2Fevil.example",
+        "%2F%5Cevil",
+    ] {
+        let (_, headers, _) = send(
+            &app,
+            post_form("/theme", &format!("theme=light&back={back}")),
+        )
+        .await;
+        assert_eq!(headers[header::LOCATION], "/", "{back}");
+    }
+}
+
+#[tokio::test]
+async fn coverage_page_respects_permissions() {
+    let (status, _, _) = send(&app(AuthConfig::default()), get("/coverage")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let auditor = app(AuthConfig {
+        anonymous_role: Role::Auditor,
+        ..AuthConfig::default()
+    });
+    let (status, _, body) = send(&auditor, get("/coverage")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("rtl/top.v"));
+    assert!(body.contains("badge indexed"));
+    assert!(body.contains("Source code</a>"));
+}
+
+#[tokio::test]
+async fn sidebar_hides_entries_without_permission() {
+    let (_, _, body) = send(&app(AuthConfig::default()), get("/")).await;
+    assert!(body.contains("href=\"/about\""));
+    assert!(!body.contains("href=\"/coverage\""));
+}
+
+#[tokio::test]
+async fn about_page_is_public_and_links_source() {
+    let (status, _, body) = send(&local_app(), get("/about")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("/tree/") || body.contains("github.com"));
+    assert!(body.contains("AGPL-3.0-only"));
+}
