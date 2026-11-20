@@ -221,11 +221,13 @@ the coverage of the version: every file is listed as ``indexed``,
 ``partial``, ``skipped`` or ``failed`` with a reason. A file that was
 skipped cannot contribute references.
 
-.. figure:: ../_static/screenshots/coverage.png
-   :alt: Coverage page with counts per status and a reason for each file
+.. figure:: ../_static/screenshots/coverage-report.png
+   :alt: Coverage report of demo-blinky with counts per status and a reason
+         for each file
    :width: 100%
 
-   Coverage of a version. ``.qsys`` files are skipped until the Platform
+   Coverage of a version. HDL files are ``partial`` while only the lexical
+   index covers them; ``.qsys`` files are ``skipped`` until the Platform
    Designer frontend exists.
 
 Planned: from a finding to the evaluation report

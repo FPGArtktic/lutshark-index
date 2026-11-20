@@ -27,9 +27,10 @@ Sidebar
 
    * **Projects**: every repository of the server, with its latest commit,
      number of tags and date.
-   * **Symbols**: search results for the text in the search box.
-   * **Coverage** (``auditor`` and ``admin``): per-file status of the
-     indexed commit with counts and reasons.
+   * **Symbols**: search results for the text in the search box, across
+     the latest version of every project.
+   * **Coverage** (``auditor`` and ``admin``): files per status for the
+     latest version of every project, and per-file reports.
    * **About**: version, commit and the link to the source code of the
      running build.
 
@@ -154,15 +155,17 @@ Searching
 ~~~~~~~~~
 
 Type part of a name in the search box and press Enter. Matching is
-case-insensitive and finds the text anywhere in the name. Each result shows
-the name, its location as ``file:line:column``, its kind and its language.
+case-insensitive and finds the text anywhere in the name. The search
+covers the ``latest`` version of every project; results are grouped by
+project. Each result shows the name (a link to its identifier page), its
+location as ``file:line:column`` (a link to that line, with the name
+marked), its kind and its language.
 
 .. figure:: ../_static/screenshots/search.png
    :alt: Search results for clk with ports and clocks
    :width: 100%
 
-   Searching for ``clk``: ports from several fixtures and the clocks
-   declared in SDC files.
+   Searching for ``clk``: ports and clocks, grouped by project.
 
 SDC and QSF files: the Tcl sandbox
 ----------------------------------
@@ -307,15 +310,24 @@ file. Viewing a README therefore never contacts another server.
 Coverage
 --------
 
-Auditors get a *Coverage of this version* link that lists what the indexer
-did with every file of that commit: ``indexed``, ``partial``, ``skipped``
-or ``failed``, with the reason.
+The *Coverage* page in the sidebar (``auditor`` and ``admin``) lists the
+``latest`` version of every project with the number of files per status;
+a project opens its full report. In a project, *Coverage of this version*
+opens the report of the version you are looking at: every file of that
+commit, ``indexed``, ``partial``, ``skipped`` or ``failed``, with the
+reason.
 
 .. figure:: ../_static/screenshots/coverage.png
-   :alt: Coverage report with counts per status and a reason per file
+   :alt: Coverage overview with totals and one row per project
    :width: 100%
 
-   Coverage of a commit: every file with its status and reason.
+   The coverage overview: the latest version of every project.
+
+.. figure:: ../_static/screenshots/coverage-report.png
+   :alt: Coverage report of demo-blinky with a status and reason per file
+   :width: 100%
+
+   The report of one version: every file with its status and reason.
 
 Day and night themes
 --------------------

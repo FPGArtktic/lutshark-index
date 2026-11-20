@@ -397,3 +397,54 @@ async fn sdc_is_evaluated_and_linked_to_the_port() {
             .contains("no TOP_LEVEL_ENTITY known")
     );
 }
+
+#[tokio::test]
+async fn search_covers_the_latest_version_of_every_project() {
+    let (app, _) = app("search", Role::Viewer);
+    let (status, _, body) = get(&app, "/?q=clk").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("Searching the latest version of 1 project"),
+        "{body}"
+    );
+    // Results are grouped by project and link into it.
+    assert!(body.contains("href=\"/p/demo/latest/ident/clk\""), "{body}");
+    assert!(body.contains("?mark=clk#L"), "{body}");
+
+    let (status, _, body) = get(&app, "/api/v1/symbols?q=clk").await;
+    assert_eq!(status, StatusCode::OK);
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["results"][0]["project"], "demo");
+    assert_eq!(v["results"][0]["indexed"], true);
+    assert_eq!(v["commit"], v["results"][0]["commit"], "one project");
+    assert_ne!(v["symbols"].as_array().unwrap().len(), 0);
+
+    let (status, _, _) = get(&app, "/api/v1/symbols?q=clk&project=nope").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn coverage_without_a_commit_lists_every_project() {
+    let (app, _) = app("covall", Role::Auditor);
+    let (status, _, body) = get(&app, "/coverage").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("Latest version of every project"), "{body}");
+    assert!(
+        body.contains("href=\"/coverage?project=demo&amp;commit="),
+        "{body}"
+    );
+
+    let (_, _, body) = get(&app, "/api/v1/coverage").await;
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["projects"][0]["project"], "demo");
+    assert!(
+        v["projects"][0]["summary"]["indexed"].as_u64().unwrap() > 0,
+        "{body}"
+    );
+
+    // A project names its latest version; the page says which project.
+    let (status, _, body) = get(&app, "/coverage?project=demo").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("<a href=\"/p/demo/"), "{body}");
+    assert!(body.contains("rtl/top.v"));
+}

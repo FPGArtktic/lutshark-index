@@ -27,19 +27,41 @@ gives ``403`` with ``{"error": "missing permission <name>"}``.
    The current principal: ``user`` (``null`` when anonymous), ``role``,
    ``permissions`` and ``auth_mode``.
 
-``GET /api/v1/symbols?q=<text>[&commit=<id>][&limit=<n>]``
+``GET /api/v1/symbols?q=<text>[&project=<name>][&commit=<id>][&limit=<n>]``
    Permission ``search``. Symbols whose name contains ``q``
-   (case-insensitive), sorted by name. ``commit`` defaults to the latest
-   indexed commit and must be a full 40- or 64-digit id (``400`` otherwise,
-   ``404`` if not indexed). ``limit`` defaults to 50, at most 500. The
-   result is ``{"commit": ..., "symbols": [...]}`` with symbols in the
-   frontend schema (see :doc:`../dev/frontend-boundary`). ``commit`` is
-   ``null`` when nothing is indexed yet.
+   (case-insensitive), sorted by name, at most ``limit`` (default 50, at
+   most 500) per searched commit. By default the ``latest`` version of
+   every project is searched; ``project`` restricts the search to that
+   project's ``latest`` (``404`` if there is no such project), and
+   ``commit`` searches exactly that commit (a full 40- or 64-digit id;
+   ``400`` otherwise, ``404`` if it is not indexed). The result:
 
-``GET /api/v1/coverage[?commit=<id>]``
-   Permission ``view_coverage`` (roles ``auditor`` and ``admin``).
+   .. code-block:: json
+
+      {
+        "results": [
+          {"project": "demo-blinky", "version": "latest (main @ a0c3c6cf1444)",
+           "commit": "<id>", "indexed": true, "symbols": []}
+        ],
+        "commit": "<id, when exactly one commit was searched, else null>",
+        "symbols": []
+      }
+
+   ``indexed`` is ``false`` for a project whose latest commit is still
+   waiting for the indexer. The top-level ``commit`` and ``symbols`` repeat
+   the only entry of ``results`` when there is exactly one. Symbols use
+   the frontend schema (see :doc:`../dev/frontend-boundary`). A server
+   without projects searches the most recently indexed commit.
+
+``GET /api/v1/coverage[?project=<name>][&commit=<id>]``
+   Permission ``view_coverage`` (roles ``auditor`` and ``admin``). With
+   ``project`` or ``commit``, the report of that version:
    ``{"commit": ..., "summary": {"indexed": n, "partial": n, "skipped": n,
-   "failed": n}, "report": {"entries": [...]}}``.
+   "failed": n}, "report": {"entries": [...]}}``. Without either, one
+   summary per project:
+   ``{"projects": [{"project": ..., "version": ..., "commit": ...,
+   "summary": {...}}]}`` (``summary`` is ``null`` while the commit waits
+   for the indexer).
 
 ``GET /healthz``
    Liveness probe; returns ``ok``. No authentication.

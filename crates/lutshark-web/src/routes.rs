@@ -182,15 +182,63 @@ fn store_error(e: &StoreError) -> Fail {
     }
 }
 
-/// Resolves the `commit` query parameter, defaulting to the latest
-/// indexed commit. `Ok(None)` means nothing is indexed yet.
-fn resolve_commit(state: &AppState, commit: Option<&str>) -> Result<Option<CommitId>, Fail> {
-    match commit {
-        Some(c) => CommitId::new(c)
-            .map(Some)
-            .map_err(|e| Fail::BadRequest(e.to_string())),
-        None => state.store.latest_commit().map_err(|e| store_error(&e)),
+/// One commit a search or coverage request applies to.
+struct Target {
+    /// The project, unless the request named only a commit.
+    project: Option<String>,
+    /// Label of the version (`latest (main @ abc)`), if a project version.
+    version: Option<String>,
+    commit: CommitId,
+}
+
+/// The commits a request applies to: an explicit `commit`; else the
+/// `latest` version of `project`; else the `latest` version of every
+/// project. A server without projects (a store filled by other means)
+/// falls back to the most recently indexed commit.
+fn targets(
+    state: &AppState,
+    project: Option<&str>,
+    commit: Option<&str>,
+) -> Result<Vec<Target>, Fail> {
+    if let Some(c) = commit {
+        let commit = CommitId::new(c).map_err(|e| Fail::BadRequest(e.to_string()))?;
+        return Ok(vec![Target {
+            project: project.map(str::to_owned),
+            version: None,
+            commit,
+        }]);
     }
+    let latest = |info: &crate::catalog::ProjectInfo| {
+        info.version(lutshark_git::LATEST).map(|v| Target {
+            project: Some(info.name.clone()),
+            version: Some(browse::version_label(&v)),
+            commit: v.commit,
+        })
+    };
+    if let Some(name) = project {
+        let info = state
+            .catalog
+            .project(name)
+            .ok_or_else(|| Fail::NotFound(format!("no project {name}")))?;
+        return latest(&info)
+            .map(|t| vec![t])
+            .ok_or_else(|| Fail::NotFound(format!("project {name} has no latest version")));
+    }
+    let projects = state.catalog.projects();
+    if projects.is_empty() {
+        return Ok(state
+            .store
+            .latest_commit()
+            .map_err(|e| store_error(&e))?
+            .into_iter()
+            .map(|commit| Target {
+                project: None,
+                version: None,
+                commit,
+            })
+            .collect());
+    }
+    Ok(projects.iter().filter_map(|p| latest(p)).collect())
 }
 
 // ----- plain routes -------------------------------------------------------
@@ -239,30 +287,58 @@ struct SearchParams {
     #[serde(default)]
     q: String,
     commit: Option<String>,
+    project: Option<String>,
     limit: Option<usize>,
+}
+
+/// Matches in one commit.
+#[derive(Serialize)]
+struct SearchHits {
+    project: Option<String>,
+    version: Option<String>,
+    commit: CommitId,
+    /// `false` while the commit waits for the indexer; `symbols` is empty.
+    indexed: bool,
+    symbols: Vec<Symbol>,
 }
 
 #[derive(Serialize)]
 struct SearchResult {
+    /// The commit and its matches when exactly one commit was searched;
+    /// `null` and empty otherwise (see `results`).
     commit: Option<CommitId>,
     symbols: Vec<Symbol>,
+    /// Matches per searched commit (one per project by default).
+    results: Vec<SearchHits>,
 }
 
 fn search(state: &AppState, params: &SearchParams) -> Result<SearchResult, Fail> {
     let limit = params.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-    let Some(commit) = resolve_commit(state, params.commit.as_deref())? else {
-        return Ok(SearchResult {
-            commit: None,
-            symbols: Vec::new(),
+    let mut results = Vec::new();
+    for t in targets(state, params.project.as_deref(), params.commit.as_deref())? {
+        let (indexed, symbols) = match state.store.search_symbols(&t.commit, &params.q, limit) {
+            Ok(symbols) => (true, symbols),
+            // A project's latest commit may still wait for the scan; an
+            // explicitly requested commit must exist.
+            Err(StoreError::UnknownCommit(_)) if params.commit.is_none() => (false, Vec::new()),
+            Err(e) => return Err(store_error(&e)),
+        };
+        results.push(SearchHits {
+            project: t.project,
+            version: t.version,
+            commit: t.commit,
+            indexed,
+            symbols,
         });
+    }
+    let (commit, symbols) = match results.as_slice() {
+        [one] => (Some(one.commit.clone()), one.symbols.clone()),
+        _ => (None, Vec::new()),
     };
-    let symbols = state
-        .store
-        .search_symbols(&commit, &params.q, limit)
-        .map_err(|e| store_error(&e))?;
     Ok(SearchResult {
-        commit: Some(commit),
+        commit,
         symbols,
+        results,
     })
 }
 
@@ -283,6 +359,41 @@ async fn symbols(
 #[derive(Debug, Deserialize)]
 struct CoverageParams {
     commit: Option<String>,
+    project: Option<String>,
+}
+
+/// Coverage summary of one project's `latest` version.
+#[derive(Serialize)]
+struct ProjectCoverage {
+    project: String,
+    version: Option<String>,
+    commit: CommitId,
+    /// `null` while the commit waits for the indexer.
+    summary: Option<lutshark_model::CoverageSummary>,
+}
+
+/// One row per project, for requests that name neither a commit nor a
+/// project on a server with projects.
+fn coverage_overview(state: &AppState) -> Option<Vec<ProjectCoverage>> {
+    if state.catalog.projects().is_empty() {
+        return None;
+    }
+    let rows = targets(state, None, None).ok()?;
+    Some(
+        rows.into_iter()
+            .map(|t| ProjectCoverage {
+                summary: state.store.coverage(&t.commit).ok().map(|r| r.summary()),
+                project: t.project.unwrap_or_default(),
+                version: t.version,
+                commit: t.commit,
+            })
+            .collect(),
+    )
+}
+
+#[derive(Serialize)]
+struct CoverageOverview {
+    projects: Vec<ProjectCoverage>,
 }
 
 #[derive(Serialize)]
@@ -300,8 +411,14 @@ async fn coverage(
     if let Err(d) = access(&state, &headers, Some(Permission::ViewCoverage)) {
         return api_denied(&d);
     }
-    let commit = match resolve_commit(&state, params.commit.as_deref()) {
-        Ok(c) => c,
+    if params.commit.is_none()
+        && params.project.is_none()
+        && let Some(projects) = coverage_overview(&state)
+    {
+        return Json(CoverageOverview { projects }).into_response();
+    }
+    let commit = match targets(&state, params.project.as_deref(), params.commit.as_deref()) {
+        Ok(t) => t.into_iter().next().map(|t| t.commit),
         Err(f) => return f.response(),
     };
     let report = match &commit {
@@ -392,15 +509,24 @@ async fn index_page(
     c.query = &params.q;
 
     let mut body = String::from("<h1>Symbols</h1>");
-    match state.store.latest_commit().ok().flatten() {
-        Some(commit) => {
-            let _ = write!(
-                body,
-                "<p class=\"subtitle\">Indexed commit <code>{}</code></p>",
-                escape(commit.as_str())
-            );
+    let projects = state.catalog.projects().len();
+    if projects > 0 {
+        let _ = write!(
+            body,
+            "<p class=\"subtitle\">Searching the latest version of {projects} project{}</p>",
+            if projects == 1 { "" } else { "s" }
+        );
+    } else {
+        match state.store.latest_commit().ok().flatten() {
+            Some(commit) => {
+                let _ = write!(
+                    body,
+                    "<p class=\"subtitle\">Indexed commit <code>{}</code></p>",
+                    escape(commit.as_str())
+                );
+            }
+            None => body.push_str("<p class=\"subtitle\">No commit has been indexed yet.</p>"),
         }
-        None => body.push_str("<p class=\"subtitle\">No commit has been indexed yet.</p>"),
     }
     if !principal.can(Permission::Search) {
         body.push_str(&empty_state(icon::SEARCH, "Your role cannot search."));
@@ -443,30 +569,137 @@ fn render_results(state: &AppState, params: &SearchParams) -> String {
     let Ok(result) = search(state, params) else {
         return empty_state(icon::ABOUT, "Search failed.");
     };
-    if result.symbols.is_empty() {
-        return empty_state(
-            icon::SEARCH,
-            &format!("No symbol matches \"{}\".", params.q),
+    let waiting: Vec<&str> = result
+        .results
+        .iter()
+        .filter(|r| !r.indexed)
+        .filter_map(|r| r.project.as_deref())
+        .collect();
+    let waiting = if waiting.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<p class=\"subtitle\">Not indexed yet, not searched: {}</p>",
+            escape(&waiting.join(", "))
+        )
+    };
+    if result.results.iter().all(|r| r.symbols.is_empty()) {
+        return format!(
+            "{}{waiting}",
+            empty_state(
+                icon::SEARCH,
+                &format!("No symbol matches \"{}\".", params.q),
+            )
         );
     }
-    let mut s = String::from("<ul class=\"card list\">");
-    for sym in &result.symbols {
-        let kind = enum_name(&sym.kind);
-        let _ = write!(
-            s,
-            "<li><span class=\"tile\">{ico}</span>\
-             <span><span class=\"name\">{name}</span><br><span class=\"loc\">{loc}</span></span>\
-             <span class=\"meta\"><span class=\"badge\">{kind}</span>\
-             <span class=\"badge\">{lang}</span></span></li>",
-            ico = svg(symbol_icon(&kind)),
-            name = escape(&sym.name),
-            loc = escape(&sym.location.to_string()),
-            kind = escape(&kind),
-            lang = escape(&enum_name(&sym.language)),
-        );
+    let mut s = String::new();
+    for r in result.results.iter().filter(|r| !r.symbols.is_empty()) {
+        // Links stay on the version that was searched.
+        let version = if params.commit.is_some() {
+            r.commit.as_str()
+        } else {
+            lutshark_git::LATEST
+        };
+        if let Some(p) = &r.project {
+            let _ = write!(
+                s,
+                "<h2 class=\"section\"><a href=\"{}\">{}</a> <span class=\"muted\">{}</span> \
+                 <span class=\"badge\">{}</span></h2>",
+                escape(&browse::version_url(p, version)),
+                escape(p),
+                escape(r.version.as_deref().unwrap_or(r.commit.as_str())),
+                r.symbols.len()
+            );
+        }
+        s.push_str("<ul class=\"card list\">");
+        for sym in &r.symbols {
+            let kind = enum_name(&sym.kind);
+            let (name, loc) = match &r.project {
+                Some(p) => (
+                    format!(
+                        "<a class=\"name\" href=\"{}\">{}</a>",
+                        escape(&browse::ident_url(p, version, &sym.name)),
+                        escape(&sym.name)
+                    ),
+                    format!(
+                        "<a class=\"loc\" href=\"{}\">{}</a>",
+                        escape(&format!(
+                            "{}?mark={}#L{}",
+                            browse::path_url(p, version, sym.location.path.as_str()),
+                            url_encode(&sym.name),
+                            sym.location.start.line()
+                        )),
+                        escape(&sym.location.to_string())
+                    ),
+                ),
+                None => (
+                    format!("<span class=\"name\">{}</span>", escape(&sym.name)),
+                    format!(
+                        "<span class=\"loc\">{}</span>",
+                        escape(&sym.location.to_string())
+                    ),
+                ),
+            };
+            let _ = write!(
+                s,
+                "<li><span class=\"tile\">{ico}</span>\
+                 <span>{name}<br>{loc}</span>\
+                 <span class=\"meta\"><span class=\"badge\">{kind}</span>\
+                 <span class=\"badge\">{lang}</span></span></li>",
+                ico = svg(symbol_icon(&kind)),
+                kind = escape(&kind),
+                lang = escape(&enum_name(&sym.language)),
+            );
+        }
+        s.push_str("</ul>");
     }
-    s.push_str("</ul>");
+    s.push_str(&waiting);
     s
+}
+
+/// The coverage page without a commit: one row per project.
+fn coverage_overview_html(rows: &[ProjectCoverage]) -> String {
+    let mut total = lutshark_model::CoverageSummary::default();
+    for r in rows.iter().filter_map(|r| r.summary.as_ref()) {
+        total.indexed += r.indexed;
+        total.partial += r.partial;
+        total.skipped += r.skipped;
+        total.failed += r.failed;
+    }
+    let mut body = format!(
+        "<p class=\"subtitle\">Latest version of every project; open a project for every file and its reason</p>\
+         <div class=\"stats\">\
+         <div class=\"card stat indexed\"><b>{}</b><span>indexed</span></div>\
+         <div class=\"card stat partial\"><b>{}</b><span>partial</span></div>\
+         <div class=\"card stat skipped\"><b>{}</b><span>skipped</span></div>\
+         <div class=\"card stat failed\"><b>{}</b><span>failed</span></div></div>\
+         <div class=\"card\"><table class=\"grid\"><thead><tr><th>Project</th><th>Version</th>\
+         <th>Indexed</th><th>Partial</th><th>Skipped</th><th>Failed</th></tr></thead><tbody>",
+        total.indexed, total.partial, total.skipped, total.failed
+    );
+    for r in rows {
+        let href = format!(
+            "/coverage?project={}&commit={}",
+            url_encode(&r.project),
+            r.commit.as_str()
+        );
+        let counts = match &r.summary {
+            Some(c) => format!(
+                "<td>{}</td><td>{}</td><td>{}</td><td>{}</td>",
+                c.indexed, c.partial, c.skipped, c.failed
+            ),
+            None => "<td colspan=\"4\">not indexed yet</td>".to_owned(),
+        };
+        let _ = write!(
+            body,
+            "<tr><td><a href=\"{}\">{}</a></td><td><code>{}</code></td>{counts}</tr>",
+            escape(&href),
+            escape(&r.project),
+            escape(r.version.as_deref().unwrap_or(r.commit.as_str())),
+        );
+    }
+    body.push_str("</tbody></table></div>");
+    body
 }
 
 async fn coverage_page(
@@ -481,9 +714,18 @@ async fn coverage_page(
     let mut c = chrome(&state, &headers, Nav::Coverage, "/coverage");
     c.principal = Some(&principal);
     let mut body = String::from("<h1>Coverage</h1>");
-    let commit = resolve_commit(&state, params.commit.as_deref())
+    if params.commit.is_none()
+        && params.project.is_none()
+        && let Some(rows) = coverage_overview(&state)
+    {
+        body.push_str(&coverage_overview_html(&rows));
+        return Html(page("Coverage", &c, &body)).into_response();
+    }
+    let target = targets(&state, params.project.as_deref(), params.commit.as_deref())
         .ok()
-        .flatten();
+        .and_then(|t| t.into_iter().next());
+    let project = target.as_ref().and_then(|t| t.project.clone());
+    let commit = target.map(|t| t.commit);
     let Some(commit) = commit else {
         body.push_str(&empty_state(
             icon::COVERAGE,
@@ -498,12 +740,17 @@ async fn coverage_page(
     let sum = report.summary();
     let _ = write!(
         body,
-        "<p class=\"subtitle\">Commit <code>{}</code>: what happened to every file</p>\
+        "<p class=\"subtitle\">{}Commit <code>{}</code>: what happened to every file</p>\
          <div class=\"stats\">\
          <div class=\"card stat indexed\"><b>{}</b><span>indexed</span></div>\
          <div class=\"card stat partial\"><b>{}</b><span>partial</span></div>\
          <div class=\"card stat skipped\"><b>{}</b><span>skipped</span></div>\
          <div class=\"card stat failed\"><b>{}</b><span>failed</span></div></div>",
+        project.map_or_else(String::new, |p| format!(
+            "<a href=\"{}\">{}</a> \u{b7} ",
+            escape(&browse::version_url(&p, commit.as_str())),
+            escape(&p)
+        )),
         escape(commit.as_str()),
         sum.indexed,
         sum.partial,

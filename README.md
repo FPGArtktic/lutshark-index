@@ -132,7 +132,7 @@ the [use cases](docs/user/use-cases.rst).
 | **Markdown rendered like on GitHub** | **QSF of an HPS design, evaluated** |
 | ![Rendered README](docs/_static/screenshots/markdown.png) | ![Evaluated QSF with 313 commands](docs/_static/screenshots/qsf-evaluated.png) |
 | **Symbol search** | **Coverage of a version** |
-| ![Search results](docs/_static/screenshots/search.png) | ![Coverage report](docs/_static/screenshots/coverage.png) |
+| ![Search results](docs/_static/screenshots/search.png) | ![Coverage report of one version](docs/_static/screenshots/coverage-report.png) |
 | **Projects** | **Login (local users)** |
 | ![Project list](docs/_static/screenshots/projects.png) | ![Login page](docs/_static/screenshots/login.png) |
 

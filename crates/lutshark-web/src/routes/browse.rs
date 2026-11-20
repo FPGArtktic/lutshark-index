@@ -716,7 +716,8 @@ fn render(
     );
     let coverage = if principal.can(Permission::ViewCoverage) {
         format!(
-            "<a class=\"btn ghost\" href=\"/coverage?commit={}\">Coverage of this version</a>",
+            "<a class=\"btn ghost\" href=\"/coverage?project={}&amp;commit={}\">Coverage of this version</a>",
+            escape(&url_encode(&info.name)),
             escape(v.commit.as_str())
         )
     } else {

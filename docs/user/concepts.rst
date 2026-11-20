@@ -92,8 +92,9 @@ Provenance and commits
 ----------------------
 
 Every symbol and reference records the frontend and frontend version that
-produced it and the git commit it was derived from. Queries always name a
-commit; by default the most recently indexed one.
+produced it and the git commit it was derived from. Every page and query
+applies to named commits: the version shown in the browser, or, for search
+and the coverage overview, the ``latest`` version of every project.
 
 Current status
 --------------
