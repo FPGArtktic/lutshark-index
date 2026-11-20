@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+#
+# Default configuration inside the container image. Override it by mounting
+# your own file at /etc/lutshark/lutshark.toml. With mode "none", publish
+# the port on loopback only (-p 127.0.0.1:8080:8080).
+
+[server]
+bind = "0.0.0.0:8080"
+source_url = "https://github.com/FPGArtktic/lutshark-index"
+
+[auth]
+mode = "none"
+anonymous_role = "viewer"

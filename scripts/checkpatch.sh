@@ -32,7 +32,7 @@ check_headers() {
         [[ "$f" =~ $exempt ]] && continue
         [[ -f "$f" ]] || continue
         case "$f" in
-            *.rs|*.toml|*.yml|*.yaml|*.sh|*.py|*.rst|*.md|*.css|*.txt|Containerfile|MAINTAINERS|.gitignore|.editorconfig|.dockerignore|.containerignore) ;;
+            *.rs|*.toml|*.yml|*.yaml|*.sh|*.py|*.rst|*.md|*.css|*.txt|*.hbs|Containerfile|MAINTAINERS|.gitignore|.editorconfig|.dockerignore|.containerignore) ;;
             *) continue ;;
         esac
         head=$(head -n 6 "$f")

@@ -107,3 +107,24 @@ jobs:
           cache-dependency-path: docs/requirements.txt
       - run: pip install -r docs/requirements.txt
       - run: scripts/checkpatch.sh docs
+
+  container:
+    name: container image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build image
+        run: >
+          docker build -f Containerfile -t lutshark-index:ci
+          --build-arg LUTSHARK_BUILD_COMMIT="$GITHUB_SHA" .
+      - name: Smoke test
+        run: |
+          docker run -d --name lutshark --read-only --cap-drop=ALL \
+            --security-opt=no-new-privileges -p 127.0.0.1:8080:8080 lutshark-index:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8080/healthz && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8080/api/v1/about | grep -q "$GITHUB_SHA"
+          docker logs lutshark
+          docker rm -f lutshark
