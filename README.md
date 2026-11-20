@@ -22,9 +22,9 @@
 >   the copyright holder, see `COMMERCIAL.md`.
 > - **Free commercial licence** for non-commercial use by open-source
 >   projects and universities worldwide, and by state administration,
->   military and police organisations belonging to the Republic of
->   Poland. This is the copyright holder's policy, not an extra AGPL
->   condition.
+>   military organisations and national security authorities belonging to
+>   the Republic of Poland. This is the copyright holder's policy, not an
+>   extra AGPL condition.
 > - **Contributions** need a DCO `Signed-off-by` and a signed CLA, so the
 >   project can keep offering both licences.
 

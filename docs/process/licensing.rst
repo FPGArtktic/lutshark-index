@@ -47,11 +47,12 @@ of charge, for non-commercial use, to:
 
 - fully open-source projects, worldwide;
 - universities and other academic institutions, worldwide;
-- state administration, military and police organisations belonging to
-  the Republic of Poland.
+- state administration, military organisations and national security
+  authorities belonging to the Republic of Poland.
 
-State administration, military and police organisations of other
-countries may request the commercial licence on the usual terms.
+State administration, military organisations and national security
+authorities of other countries may request the commercial licence on
+the usual terms.
 
 This is a statement of the copyright holder's licensing policy. It is
 **not** an additional term or restriction of the AGPL, and it does not
