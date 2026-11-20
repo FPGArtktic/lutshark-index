@@ -45,6 +45,8 @@ clap = { version = "4", features = ["derive"] }
 # Read-only git access in process (no external git, no network features).
 gix = { version = "0.90", default-features = false, features = ["sha1", "parallel"] }
 http-body-util = "0.1"
+# Markdown rendering (no default features: no CLI, only the HTML writer).
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 rcgen = { version = "0.13", default-features = false, features = ["aws_lc_rs", "pem"] }
 # TLS: aws-lc-rs is the only crypto provider (hybrid post-quantum key
 # exchange X25519MLKEM768); ring is deliberately not enabled.

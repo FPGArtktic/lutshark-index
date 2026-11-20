@@ -26,6 +26,7 @@
 pub mod catalog;
 pub mod config;
 pub mod html;
+pub mod markdown;
 mod routes;
 pub mod server;
 pub mod tls;

@@ -70,6 +70,14 @@ constrains which port is decided by the Tcl sandbox, not by text matching.
 Code is coloured by syntax for Verilog/SystemVerilog, VHDL and Tcl-based
 files (SDC, QSF, QIP, ``_hw.tcl``).
 
+Markdown is rendered like on GitHub: a directory's ``README.md`` appears
+below its file list, and ``.md`` files open rendered with a
+*Rendered / Source* switch. Because repositories are untrusted, raw HTML in
+Markdown is shown as text, only ``http(s)``, ``mailto`` and relative links
+are kept (relative links open in the source browser of the same version),
+and images are never loaded: they become links to the image file. Viewing
+a README therefore never contacts another server.
+
 The version selector lists ``latest``, local and remote branches, tags and
 the most recent commits; any commit can also be opened by its full id in
 the URL and is indexed when first needed.

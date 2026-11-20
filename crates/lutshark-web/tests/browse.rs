@@ -76,7 +76,7 @@ fn repos(tag: &str) -> PathBuf {
         vec![
             ("rtl", K::Tree, rtl2),
             ("top.sdc", K::Blob, sdc),
-            ("README", K::Blob, readme),
+            ("README.md", K::Blob, readme),
         ],
     );
     let c1 = repo
@@ -175,6 +175,8 @@ async fn browse_directories_files_and_versions() {
     assert_eq!(status, StatusCode::OK);
     assert!(root.contains("href=\"/p/demo/latest/source/rtl\""));
     assert!(root.contains("README"));
+    // The README is rendered below the listing.
+    assert!(root.contains("<article class=\"markdown\"><p>demo</p>"));
     // Version panel: latest, the branch and the tag, plus recent commits,
     // each linking to the same page in that version.
     assert!(root.contains("href=\"/p/demo/v1.0/source/\""));

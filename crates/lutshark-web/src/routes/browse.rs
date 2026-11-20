@@ -254,24 +254,34 @@ pub(super) async fn switch_version(
     }
 }
 
+#[derive(Deserialize, Default)]
+pub(super) struct ViewParams {
+    /// `source` shows Markdown files as text instead of rendered.
+    #[serde(default)]
+    view: String,
+}
+
 pub(super) async fn source_root(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path((project, version)): Path<(String, String)>,
+    Query(q): Query<ViewParams>,
 ) -> Response {
-    source(state, headers, project, version, String::new()).await
+    source(state, headers, project, version, String::new(), q).await
 }
 
 pub(super) async fn source_path(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path((project, version, path)): Path<(String, String, String)>,
+    Query(q): Query<ViewParams>,
 ) -> Response {
-    source(state, headers, project, version, path).await
+    source(state, headers, project, version, path, q).await
 }
 
 enum View {
-    Dir(Vec<lutshark_git::DirEntry>),
+    /// Entries and, if present, the README (name and bytes).
+    Dir(Vec<lutshark_git::DirEntry>, Option<(String, Vec<u8>)>),
     File(Vec<u8>),
 }
 
@@ -289,12 +299,14 @@ fn not_found(state: &AppState, headers: &HeaderMap, principal: &Principal, text:
         .into_response()
 }
 
+#[allow(clippy::too_many_lines)] // load, then render directory/file/Markdown in one place
 async fn source(
     state: AppState,
     headers: HeaderMap,
     project: String,
     version: String,
     raw_path: String,
+    params: ViewParams,
 ) -> Response {
     let principal = match access(&state, &headers, Some(Permission::Browse)) {
         Ok(p) => p,
@@ -333,9 +345,24 @@ async fn source(
     let p2 = path.clone();
     let loaded = tokio::task::spawn_blocking(move || -> Result<View, GitError> {
         let repo = &repo_info.repo;
+        let dir = |d: Option<&RepoPath>| -> Result<View, GitError> {
+            let entries = repo.list_dir(&commit, d)?;
+            let readme = crate::markdown::readme(
+                entries
+                    .iter()
+                    .filter(|e| e.kind == EntryKind::File)
+                    .map(|e| e.name.as_str()),
+            )
+            .and_then(|name| {
+                let full = d.map_or_else(|| name.to_owned(), |d| format!("{d}/{name}"));
+                let bytes = repo.read_file(&commit, &RepoPath::new(full).ok()?).ok()?;
+                Some((name.to_owned(), bytes))
+            });
+            Ok(View::Dir(entries, readme))
+        };
         match &p2 {
-            None => repo.list_dir(&commit, None).map(View::Dir),
-            Some(p) if repo.is_dir(&commit, p)? => repo.list_dir(&commit, Some(p)).map(View::Dir),
+            None => dir(None),
+            Some(p) if repo.is_dir(&commit, p)? => dir(Some(p)),
             Some(p) => repo.read_file(&commit, p).map(View::File),
         }
     })
@@ -366,9 +393,65 @@ async fn source(
             return page_denied(&state, &headers, &crate::Denied::Internal);
         }
     };
+    let to_url = |p: &str| path_url(&info.name, &v.name, p);
     let content = match view {
-        View::Dir(entries) => render_dir(&info.name, &v.name, path.as_ref(), &entries),
-        View::File(bytes) => render_file(&info.name, &v.name, path.as_ref(), &bytes),
+        View::Dir(entries, readme) => {
+            let mut html = render_dir(&info.name, &v.name, path.as_ref(), &entries);
+            if let Some((name, bytes)) = readme {
+                let dir = path.as_ref().map_or("", RepoPath::as_str);
+                let full = if dir.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{dir}/{name}")
+                };
+                let body = crate::markdown::render(
+                    &String::from_utf8_lossy(&bytes),
+                    &crate::markdown::Links {
+                        dir,
+                        to_url: &to_url,
+                    },
+                );
+                let _ = write!(
+                    html,
+                    "<div class=\"card md\"><div class=\"mdhead\">{}<a href=\"{}\">{}</a></div>\
+                     <article class=\"markdown\">{body}</article></div>",
+                    svg(icon::FILE),
+                    escape(&to_url(&full)),
+                    escape(&name)
+                );
+            }
+            html
+        }
+        View::File(bytes) => {
+            let md = path
+                .as_ref()
+                .is_some_and(|p| crate::markdown::is_markdown(p.as_str()));
+            if md && params.view != "source" {
+                let p = path.as_ref().map_or("", RepoPath::as_str);
+                let dir = p.rsplit_once('/').map_or("", |(d, _)| d);
+                let body = crate::markdown::render(
+                    &String::from_utf8_lossy(&bytes),
+                    &crate::markdown::Links {
+                        dir,
+                        to_url: &to_url,
+                    },
+                );
+                format!(
+                    "<div class=\"tabs\"><a class=\"active\" href=\"?\">Rendered</a><a href=\"?view=source\">Source</a></div>\
+                     <div class=\"card md\"><article class=\"markdown\">{body}</article></div>"
+                )
+            } else {
+                let tabs = if md {
+                    "<div class=\"tabs\"><a href=\"?\">Rendered</a><a class=\"active\" href=\"?view=source\">Source</a></div>"
+                } else {
+                    ""
+                };
+                format!(
+                    "{tabs}{}",
+                    render_file(&info.name, &v.name, path.as_ref(), &bytes)
+                )
+            }
+        }
     };
     render(
         &state,
