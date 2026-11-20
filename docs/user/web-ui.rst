@@ -6,6 +6,12 @@ Web interface
 
 The interface is server-rendered and works without JavaScript.
 
+.. figure:: ../_static/screenshots/projects.png
+   :alt: Project list with latest commit, tag count and date per project
+   :width: 100%
+
+   The project list (day theme).
+
 Layout
 ------
 
@@ -39,8 +45,27 @@ so links can be shared. The version selector switches between ``latest``
 the same file. Line numbers are links: ``#L42`` jumps to and highlights
 line 42. Files are always shown as plain text; binary files are not shown.
 
+.. figure:: ../_static/screenshots/source-tree.png
+   :alt: Directory listing with breadcrumbs, version selector and file sizes
+   :width: 100%
+
+   A directory of a project (night theme), with the version selector.
+
+.. figure:: ../_static/screenshots/source-file.png
+   :alt: SDC file shown with line numbers
+   :width: 100%
+
+   A file with linkable line numbers.
+
 Auditors also get a *Coverage of this version* link that lists what the
 indexer did with every file of that commit.
+
+.. figure:: ../_static/screenshots/coverage.png
+   :alt: Coverage report with counts per status and a reason per file
+   :width: 100%
+
+   Coverage of a commit: every file with its status and reason. While the
+   frontends are stubs, HDL files are reported as skipped.
 
 Searching
 ---------

@@ -46,6 +46,14 @@ reference carries a confidence level (`Exact`, `Resolved`, `Heuristic`,
 lutshark-index is **not** a netlist or RTL viewer and does not do timing
 analysis.
 
+## Screenshots
+
+| Projects (day theme) | Source tree (night theme) |
+|---|---|
+| ![Project list](docs/_static/screenshots/projects.png) | ![Directory of a project](docs/_static/screenshots/source-tree.png) |
+| **File view with line anchors** | **Per-file coverage report** |
+| ![SDC file with line numbers](docs/_static/screenshots/source-file.png) | ![Coverage of a commit](docs/_static/screenshots/coverage.png) |
+
 ## Status
 
 Early bootstrap. In place:
