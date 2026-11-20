@@ -19,6 +19,9 @@ path = "src/main.rs"
 
 [dependencies]
 lutshark-auth.workspace = true
+lutshark-git.workspace = true
+lutshark-hdl-verilog.workspace = true
+lutshark-hdl-vhdl.workspace = true
 lutshark-model.workspace = true
 lutshark-store.workspace = true
 axum.workspace = true
@@ -34,6 +37,7 @@ axum-server.workspace = true
 rustls.workspace = true
 
 [dev-dependencies]
+gix.workspace = true
 rcgen.workspace = true
 tokio-rustls.workspace = true
 http-body-util.workspace = true

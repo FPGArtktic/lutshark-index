@@ -60,7 +60,32 @@ pub async fn serve(
         .map(tls::server_config)
         .transpose()?;
     let listener = std::net::TcpListener::bind(config.server.bind).map_err(io("binding"))?;
+    if let Some(repos) = config.repos.clone() {
+        spawn_scanner(state.clone(), repos);
+    }
     serve_on(listener, tls, state, shutdown).await
+}
+
+/// Scans the repository directory now and then every
+/// `scan_interval_secs`, off the async worker threads.
+fn spawn_scanner(state: AppState, repos: crate::catalog::ReposConfig) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(repos.scan_interval_secs));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            let (s, r) = (state.clone(), repos.clone());
+            match tokio::task::spawn_blocking(move || s.scan_repos(&r)).await {
+                Ok(report) => tracing::debug!(
+                    projects = state.catalog.projects().len(),
+                    indexed = report.indexed,
+                    skipped = report.skipped.len(),
+                    "repository scan finished"
+                ),
+                Err(e) => tracing::error!(error = %e, "repository scan panicked"),
+            }
+        }
+    });
 }
 
 async fn hsts(mut res: Response) -> Response {

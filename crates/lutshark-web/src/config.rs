@@ -80,6 +80,8 @@ pub struct Config {
     pub server: ServerConfig,
     /// `[auth]`.
     pub auth: AuthConfig,
+    /// `[repos]`: directory of git repositories to index and browse.
+    pub repos: Option<crate::catalog::ReposConfig>,
 }
 
 impl Config {
@@ -125,6 +127,19 @@ impl Config {
             ));
         }
         self.auth.validate()?;
+        if let Some(r) = &self.repos {
+            if !r.root.is_absolute() {
+                return Err(ConfigError::Invalid(
+                    "repos.root must be an absolute path".to_owned(),
+                ));
+            }
+            if r.scan_interval_secs == 0 || r.max_versions == 0 || r.max_file_bytes == 0 {
+                return Err(ConfigError::Invalid(
+                    "repos.scan_interval_secs, max_versions and max_file_bytes must be positive"
+                        .to_owned(),
+                ));
+            }
+        }
         Ok(())
     }
 

@@ -19,3 +19,7 @@ users_file = "/var/lib/lutshark/users.toml"
 # Browsers only send Secure cookies over HTTPS (or to localhost). Keep this
 # true with [server.tls] or a TLS proxy; set false only for plain-HTTP tests.
 cookie_secure = true
+
+[repos]
+# Mounted read-only by compose.yaml from ./repos; put git repositories there.
+root = "/srv/lutshark/repos"

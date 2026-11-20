@@ -23,6 +23,7 @@
 //! * All dynamic HTML content is escaped ([`html::escape`]).
 //! * Passwords, hashes, tokens and cookie values are never logged.
 
+pub mod catalog;
 pub mod config;
 pub mod html;
 mod routes;
@@ -34,6 +35,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::http::{HeaderMap, header};
 use lutshark_auth::{AuthError, Authenticator, Permission, Principal};
+use lutshark_model::Frontend;
 use lutshark_store::IndexStore;
 use serde::Serialize;
 
@@ -96,6 +98,10 @@ pub struct AppState {
     pub store: Arc<dyn IndexStore>,
     /// Build facts.
     pub about: Arc<About>,
+    /// Projects of the repository directory.
+    pub catalog: Arc<catalog::Catalog>,
+    /// Language frontends, in the order they are offered files.
+    pub frontends: Arc<Vec<Arc<dyn Frontend>>>,
 }
 
 impl AppState {
@@ -109,8 +115,27 @@ impl AppState {
             auth: Arc::new(Authenticator::new(config.auth.clone())?),
             store,
             about: Arc::new(About::new(&config.server.source_url)),
+            catalog: Arc::new(catalog::Catalog::new()),
+            frontends: Arc::new(default_frontends()),
         })
     }
+
+    /// Scans the repository directory and indexes new commits now
+    /// (blocking).
+    #[must_use = "the report says what was skipped"]
+    pub fn scan_repos(&self, config: &catalog::ReposConfig) -> catalog::ScanReport {
+        self.catalog
+            .scan(config, self.store.as_ref(), self.frontends.as_slice())
+    }
+}
+
+/// The frontends of this build.
+#[must_use]
+pub fn default_frontends() -> Vec<Arc<dyn Frontend>> {
+    vec![
+        Arc::new(lutshark_hdl_verilog::VerilogFrontend::new()),
+        Arc::new(lutshark_hdl_vhdl::VhdlFrontend::new()),
+    ]
 }
 
 /// Why a request was not served.

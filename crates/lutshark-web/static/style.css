@@ -341,3 +341,69 @@ footer {
   .sidebar a span { display: none; }
   main { padding: 18px 14px; }
 }
+
+/* ----- source browser ---------------------------------------------- */
+
+h2.section { margin: 8px 0 0; font-size: 1.05rem; font-weight: 650; color: var(--muted); }
+
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.toolbar h1 { flex: 1 1 auto; }
+.crumbs { font-family: var(--mono); font-size: 1.15rem; overflow-wrap: anywhere; }
+.crumbs a { color: var(--text); }
+.crumbs a:hover { color: var(--accent); }
+.crumbs .sep { color: var(--muted); }
+
+form.version {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+}
+form.version select {
+  height: 34px;
+  max-width: 320px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-family: var(--mono);
+}
+form.version .btn { height: 34px; padding: 0 14px; }
+.btn.ghost {
+  display: inline-flex;
+  align-items: center;
+  height: 42px;
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--border);
+}
+.btn.ghost:hover { background: var(--accent-soft); text-decoration: none; }
+
+.list.files li { padding-top: 6px; padding-bottom: 6px; }
+.list.files .tile { width: 30px; height: 30px; }
+.list.files .tile .ico { width: 18px; height: 18px; }
+
+.filebar { display: flex; gap: 8px; align-items: center; }
+
+.card.code { overflow-x: auto; }
+.card.code table { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: .86rem; line-height: 1.55; }
+.card.code td { padding: 0 12px; vertical-align: top; }
+.card.code td.ln {
+  width: 1%;
+  text-align: right;
+  user-select: none;
+  border-right: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.card.code td.ln a { color: var(--muted); }
+.card.code td.src { white-space: pre; tab-size: 4; }
+.card.code tr:first-child td { padding-top: 10px; }
+.card.code tr:last-child td { padding-bottom: 10px; }
+.card.code tr:target td { background: var(--accent-soft); }
+.card.code tr:target td.ln a { color: var(--accent); font-weight: 650; }
+/* Keep an anchored line visible below the sticky top bar. */
+.card.code tr[id] { scroll-margin-top: 84px; }

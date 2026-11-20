@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+
+//! Repository directory, indexing and the Elixir-style source browser.
+
+// Test helpers outside #[test] functions are not covered by
+// `allow-unwrap-in-tests`; a failed unwrap here fails the test, as intended.
+#![allow(clippy::unwrap_used)]
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use gix::objs::tree::{Entry, EntryKind as K};
+use http_body_util::BodyExt;
+use lutshark_auth::{AuthConfig, Role};
+use lutshark_store::{IndexStore, MemoryStore};
+use lutshark_web::catalog::ReposConfig;
+use lutshark_web::{AppState, Config, router};
+use serde_json::Value;
+use tower::ServiceExt;
+
+fn sig(time: &'static str) -> gix::actor::SignatureRef<'static> {
+    gix::actor::SignatureRef {
+        name: "Test".into(),
+        email: "test@example.org".into(),
+        time,
+    }
+}
+
+fn tree(repo: &gix::Repository, entries: Vec<(&str, K, gix::ObjectId)>) -> gix::ObjectId {
+    let mut entries: Vec<Entry> = entries
+        .into_iter()
+        .map(|(n, k, oid)| Entry {
+            mode: k.into(),
+            filename: n.into(),
+            oid,
+        })
+        .collect();
+    entries.sort();
+    repo.write_object(gix::objs::Tree { entries })
+        .unwrap()
+        .detach()
+}
+
+/// A repository directory with project `demo`: v1.0 has rtl/top.v and
+/// top.sdc; latest adds a README and changes top.v.
+fn repos(tag: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("lutshark-browse-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("not-a-repo")).unwrap();
+    let repo = gix::init_bare(root.join("demo.git")).unwrap();
+    let v1 = repo
+        .write_blob(b"module top(input clk);\n  // <script>alert(1)</script>\nendmodule\n")
+        .unwrap()
+        .detach();
+    let v2 = repo
+        .write_blob(b"module top(input clk, output led);\nendmodule\n")
+        .unwrap()
+        .detach();
+    let sdc = repo
+        .write_blob(b"create_clock -period 20 [get_ports clk]\n")
+        .unwrap()
+        .detach();
+    let readme = repo.write_blob(b"demo\n").unwrap().detach();
+    let rtl1 = tree(&repo, vec![("top.v", K::Blob, v1)]);
+    let rtl2 = tree(&repo, vec![("top.v", K::Blob, v2)]);
+    let t1 = tree(
+        &repo,
+        vec![("rtl", K::Tree, rtl1), ("top.sdc", K::Blob, sdc)],
+    );
+    let t2 = tree(
+        &repo,
+        vec![
+            ("rtl", K::Tree, rtl2),
+            ("top.sdc", K::Blob, sdc),
+            ("README", K::Blob, readme),
+        ],
+    );
+    let c1 = repo
+        .commit_as(
+            sig("1700000000 +0000"),
+            sig("1700000000 +0000"),
+            "refs/heads/main",
+            "first",
+            t1,
+            Vec::<gix::ObjectId>::new(),
+        )
+        .unwrap()
+        .detach();
+    repo.commit_as(
+        sig("1800000000 +0000"),
+        sig("1800000000 +0000"),
+        "refs/heads/main",
+        "second",
+        t2,
+        vec![c1],
+    )
+    .unwrap();
+    repo.tag_reference(
+        "v1.0",
+        c1,
+        gix::refs::transaction::PreviousValue::MustNotExist,
+    )
+    .unwrap();
+    root
+}
+
+fn app(tag: &str, role: Role) -> (Router, Arc<dyn IndexStore>) {
+    let root = repos(tag);
+    let config = Config {
+        auth: AuthConfig {
+            anonymous_role: role,
+            ..AuthConfig::default()
+        },
+        repos: Some(ReposConfig {
+            root,
+            scan_interval_secs: 60,
+            max_file_bytes: 1 << 20,
+            max_versions: 50,
+        }),
+        ..Config::default()
+    };
+    config.validate().unwrap();
+    let store: Arc<dyn IndexStore> = Arc::new(MemoryStore::new());
+    let state = AppState::new(&config, store.clone()).unwrap();
+    let report = state.scan_repos(config.repos.as_ref().unwrap());
+    assert_eq!(report.indexed, 2, "latest and v1.0 are indexed");
+    assert_eq!(report.skipped.len(), 1, "not-a-repo is reported");
+    (router(state), store)
+}
+
+async fn get(app: &Router, uri: &str) -> (StatusCode, axum::http::HeaderMap, String) {
+    let res = app
+        .clone()
+        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = res.status();
+    let headers = res.headers().clone();
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, String::from_utf8(body.to_vec()).unwrap())
+}
+
+#[tokio::test]
+async fn project_list_shows_projects_and_unindexed_dirs_to_auditors() {
+    let (app, _) = app("list", Role::Auditor);
+    let (status, _, body) = get(&app, "/projects").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("href=\"/p/demo/latest/source/\""));
+    assert!(body.contains("1 tag"));
+    assert!(body.contains("latest (main @"));
+    assert!(body.contains("not-a-repo"));
+    let (_, _, home) = get(&app, "/").await;
+    assert!(home.contains("/p/demo/latest/source/"));
+}
+
+#[tokio::test]
+async fn viewers_do_not_see_scan_problems() {
+    let (app, _) = app("viewer", Role::Viewer);
+    let (_, _, body) = get(&app, "/projects").await;
+    assert!(!body.contains("not-a-repo"));
+}
+
+#[tokio::test]
+async fn browse_directories_files_and_versions() {
+    let (app, _) = app("browse", Role::Viewer);
+    let (status, headers, _) = get(&app, "/p/demo").await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers[header::LOCATION], "/p/demo/latest/source/");
+
+    let (status, _, root) = get(&app, "/p/demo/latest/source/").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(root.contains("href=\"/p/demo/latest/source/rtl\""));
+    assert!(root.contains("README"));
+    assert!(root.contains("<option value=\"v1.0\""));
+
+    let (_, _, old_root) = get(&app, "/p/demo/v1.0/source/").await;
+    assert!(!old_root.contains("README"));
+
+    let (status, _, file) = get(&app, "/p/demo/v1.0/source/rtl/top.v").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(file.contains("id=\"L3\""));
+    assert!(file.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    assert!(!file.contains("<script>"));
+    assert!(file.contains(">verilog<"));
+
+    let (_, _, latest) = get(&app, "/p/demo/latest/source/rtl/top.v").await;
+    assert!(latest.contains("output led"));
+}
+
+#[tokio::test]
+async fn version_switch_keeps_the_path() {
+    let (app, _) = app("switch", Role::Viewer);
+    let (status, headers, _) = get(&app, "/p/demo/switch?v=v1.0&path=rtl%2Ftop.v").await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers[header::LOCATION], "/p/demo/v1.0/source/rtl/top.v");
+    let (_, headers, _) = get(&app, "/p/demo/switch?v=v1.0&path=..%2F..%2Fetc").await;
+    assert_eq!(headers[header::LOCATION], "/p/demo/v1.0/source/");
+}
+
+#[tokio::test]
+async fn unknown_project_version_and_path_are_404() {
+    let (app, _) = app("missing", Role::Viewer);
+    for uri in [
+        "/p/nope/latest/source/",
+        "/p/demo/v9.9/source/",
+        "/p/demo/latest/source/nope.v",
+        "/p/demo/latest/source/rtl/..%2F..%2Fsecret",
+    ] {
+        let (status, _, body) = get(&app, uri).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        assert!(
+            body.contains("Source code</a>"),
+            "{uri}: footer on error pages"
+        );
+    }
+}
+
+#[tokio::test]
+async fn every_file_with_a_known_language_is_covered() {
+    let (app, store) = app("coverage", Role::Auditor);
+    let latest = store.latest_commit().unwrap().unwrap();
+    let report = store.coverage(&latest).unwrap();
+    let mut entries: Vec<(String, String)> = report
+        .entries
+        .iter()
+        .map(|e| {
+            (
+                e.path.to_string(),
+                e.status.reason().unwrap_or("").to_owned(),
+            )
+        })
+        .collect();
+    entries.sort();
+    // README has no known language and is not part of the index; top.v
+    // goes to the Verilog stub, top.sdc has no frontend yet.
+    assert_eq!(entries.len(), 2);
+    assert!(entries[0].0 == "rtl/top.v" && entries[0].1.contains("not implemented"));
+    assert!(entries[1].0 == "top.sdc" && entries[1].1 == "no frontend for sdc");
+
+    let (status, _, body) = get(&app, &format!("/api/v1/coverage?commit={latest}")).await;
+    assert_eq!(status, StatusCode::OK);
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["summary"]["skipped"], 2);
+}

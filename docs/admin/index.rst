@@ -8,6 +8,7 @@ Administration
    :maxdepth: 1
 
    configuration
+   repositories
    authentication
    tls
    container

@@ -24,11 +24,23 @@ use crate::{AppState, Denied, SESSION_COOKIE, access, session_token};
 const MAX_LIMIT: usize = 500;
 const DEFAULT_LIMIT: usize = 50;
 
+mod browse;
+
 pub(crate) fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/", get(index_page))
         .route("/coverage", get(coverage_page))
+        .route("/projects", get(browse::projects_page))
+        .route("/p/{project}", get(browse::project_root))
+        .route("/p/{project}/switch", get(browse::switch_version))
+        .route("/p/{project}/{version}", get(browse::version_root))
+        .route("/p/{project}/{version}/source", get(browse::version_root))
+        .route("/p/{project}/{version}/source/", get(browse::source_root))
+        .route(
+            "/p/{project}/{version}/source/{*path}",
+            get(browse::source_path),
+        )
         .route("/about", get(about_page))
         .route("/login", get(login_page).post(login_submit))
         .route("/logout", post(logout))
@@ -390,6 +402,10 @@ async fn index_page(
             icon::SEARCH,
             "Type a port, net, module or entity name in the search bar.",
         ));
+        if !state.catalog.projects().is_empty() {
+            body.push_str("<h2 class=\"section\">Projects</h2>");
+            body.push_str(&browse::project_list(&state, &principal));
+        }
     } else {
         body.push_str(&render_results(&state, &params));
     }

@@ -90,6 +90,8 @@ impl Theme {
 /// Sidebar entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Nav {
+    /// Project list and source browser (`/projects`, `/p/...`).
+    Projects,
     /// Symbol search (`/`).
     Search,
     /// Coverage report (`/coverage`).
@@ -140,6 +142,13 @@ pub mod icon {
     pub const NET: &str = "<path d=\"M2 16h6l3-8h6l3 8h2\"/>";
     /// Generic symbol.
     pub const SYMBOL: &str = "<path d=\"M8 4L4 12l4 8M16 4l4 8-4 8\"/>";
+    /// Folder.
+    pub const FOLDER: &str = "<path d=\"M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z\"/>";
+    /// Document.
+    pub const FILE: &str = "<path d=\"M6 3h8l4 4v14H6z\"/><path d=\"M14 3v4h4\"/>";
+    /// Git branch / tag.
+    pub const TAG: &str =
+        "<path d=\"M3 12V4h8l10 10-8 8z\"/><circle cx=\"7.5\" cy=\"8.5\" r=\"1.2\"/>";
     /// Log out arrow.
     pub const LOGOUT: &str = "<path d=\"M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10\"/>";
 }
@@ -233,6 +242,7 @@ fn sidebar(chrome: &Chrome<'_>) -> String {
             svg(ico)
         );
     };
+    item(Nav::Projects, "/projects", icon::FOLDER, "Projects");
     item(Nav::Search, "/", icon::SEARCH, "Symbols");
     if p.can(Permission::ViewCoverage) {
         item(Nav::Coverage, "/coverage", icon::COVERAGE, "Coverage");
