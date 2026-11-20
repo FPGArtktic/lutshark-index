@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+
+//! Server configuration (TOML).
+
+use std::net::SocketAddr;
+use std::path::Path;
+
+use lutshark_auth::{AuthConfig, AuthError, AuthMode};
+use serde::Deserialize;
+use thiserror::Error;
+
+/// Default repository URL used for the AGPL source link.
+pub const DEFAULT_SOURCE_URL: &str = "https://github.com/FPGArtktic/lutshark-index";
+
+/// Configuration error.
+#[derive(Debug, Error)]
+pub enum ConfigError {
+    /// The file could not be read.
+    #[error("cannot read {path}: {source}")]
+    Read {
+        /// Path of the configuration file.
+        path: String,
+        /// Underlying I/O error.
+        source: std::io::Error,
+    },
+    /// The file is not valid TOML or does not match the schema.
+    #[error("invalid configuration: {0}")]
+    Parse(#[from] toml::de::Error),
+    /// A value is not acceptable.
+    #[error("invalid configuration: {0}")]
+    Invalid(String),
+    /// The `[auth]` section is not acceptable.
+    #[error(transparent)]
+    Auth(#[from] AuthError),
+}
+
+/// The `[server]` section.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ServerConfig {
+    /// Address to listen on. Default: `127.0.0.1:8080`.
+    pub bind: SocketAddr,
+    /// Public URL of the source repository of this build. The UI links to
+    /// `<source_url>/tree/<commit>` on every page (AGPL section 13).
+    pub source_url: String,
+}
+
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            bind: SocketAddr::from(([127, 0, 0, 1], 8080)),
+            source_url: DEFAULT_SOURCE_URL.to_owned(),
+        }
+    }
+}
+
+/// The whole configuration file.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Config {
+    /// `[server]`.
+    pub server: ServerConfig,
+    /// `[auth]`.
+    pub auth: AuthConfig,
+}
+
+impl Config {
+    /// Parses and validates TOML text.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::Parse`] for syntax or schema errors, otherwise the
+    /// errors of [`Config::validate`].
+    pub fn from_toml(text: &str) -> Result<Self, ConfigError> {
+        let c: Self = toml::from_str(text)?;
+        c.validate()?;
+        Ok(c)
+    }
+
+    /// Reads, parses and validates a configuration file.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::Read`] if the file cannot be read, otherwise the
+    /// errors of [`Config::from_toml`].
+    pub fn load(path: &Path) -> Result<Self, ConfigError> {
+        let text = std::fs::read_to_string(path).map_err(|source| ConfigError::Read {
+            path: path.display().to_string(),
+            source,
+        })?;
+        Self::from_toml(&text)
+    }
+
+    /// Checks values that the schema cannot express.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::Invalid`] if `server.source_url` is not an http(s)
+    /// URL; [`ConfigError::Auth`] for errors in `[auth]`.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        let url = &self.server.source_url;
+        let scheme_ok = url.starts_with("https://") || url.starts_with("http://");
+        if !scheme_ok || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            return Err(ConfigError::Invalid(
+                "server.source_url must be an http(s) URL; the AGPL source link cannot be disabled"
+                    .to_owned(),
+            ));
+        }
+        self.auth.validate()?;
+        Ok(())
+    }
+
+    /// Non-fatal problems worth logging at startup.
+    #[must_use]
+    pub fn warnings(&self) -> Vec<String> {
+        let mut w = Vec::new();
+        if self.auth.mode == AuthMode::None && !self.server.bind.ip().is_loopback() {
+            w.push(format!(
+                "auth.mode = \"none\" on non-loopback address {}: everyone who can reach it gets role {}",
+                self.server.bind, self.auth.anonymous_role
+            ));
+        }
+        if self.auth.mode == AuthMode::Local && !self.auth.cookie_secure {
+            w.push(
+                "auth.cookie_secure = false: session cookies are sent over plain HTTP".to_owned(),
+            );
+        }
+        w
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_file_gives_safe_defaults() {
+        let c = Config::from_toml("").unwrap();
+        assert!(c.server.bind.ip().is_loopback());
+        assert_eq!(c.auth.mode, AuthMode::None);
+        assert_eq!(c.warnings(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn unknown_keys_are_rejected() {
+        assert!(Config::from_toml("[server]\nbindd = \"0.0.0.0:1\"\n").is_err());
+    }
+
+    #[test]
+    fn source_link_cannot_be_disabled() {
+        for bad in ["", "ftp://x", "https://a b", "javascript:alert(1)"] {
+            let t = format!("[server]\nsource_url = {bad:?}\n");
+            assert!(Config::from_toml(&t).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn anonymous_admin_is_rejected_without_flag() {
+        assert!(Config::from_toml("[auth]\nanonymous_role = \"admin\"\n").is_err());
+        assert!(
+            Config::from_toml("[auth]\nanonymous_role = \"admin\"\nallow_anonymous_admin = true\n")
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn mode_none_on_public_address_warns() {
+        let c = Config::from_toml("[server]\nbind = \"0.0.0.0:8080\"\n").unwrap();
+        assert_eq!(c.warnings().len(), 1);
+    }
+}

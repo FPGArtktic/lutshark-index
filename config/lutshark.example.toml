@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+#
+# Example configuration of the lutshark web server.
+# Validate with: lutshark check-config --config <file>
+
+[server]
+# Address to listen on. Keep it on loopback while auth.mode = "none".
+bind = "127.0.0.1:8080"
+# Public URL of the source repository of this build. Every page links to
+# <source_url>/tree/<commit> (AGPL-3.0 section 13). It cannot be disabled;
+# point it at your fork if you run a modified version.
+source_url = "https://github.com/FPGArtktic/lutshark-index"
+
+[auth]
+# "none": no login, every request gets anonymous_role.
+# "local": login against [[auth.users]] below.
+mode = "none"
+anonymous_role = "viewer"          # viewer | auditor | admin
+# Granting admin anonymously must be enabled explicitly.
+allow_anonymous_admin = false
+session_ttl_secs = 28800
+# Send the session cookie only over HTTPS. Set to false only for local
+# testing without TLS.
+cookie_secure = true
+
+# Users for mode = "local". Create a hash with:
+#   printf '%s\n' 'the password' | lutshark hash-password
+#
+# [[auth.users]]
+# name = "alice"
+# password_hash = "$argon2id$v=19$m=19456,t=2,p=1$...$..."
+# role = "auditor"
