@@ -20,9 +20,13 @@
 //!   and [`SUBSTITUTE_COMMANDS`]; [`SandboxPolicy::validate`] rejects
 //!   anything else. Extending either list requires maintainer approval.
 //!
-//! The only evaluator today is [`NotImplementedEvaluator`].
+//! [`SandboxEvaluator`] is the evaluator: a Tcl interpreter written in
+//! Rust (ADR-0006) in which exactly the allow-listed commands exist.
+//! [`NotImplementedEvaluator`] remains for configurations that must not
+//! evaluate Tcl at all.
 
 mod commands;
+mod interp;
 mod policy;
 
 pub use commands::{CORE_SAFE_COMMANDS, Dialect, SUBSTITUTE_COMMANDS, SubstituteCommand};
@@ -30,6 +34,8 @@ pub use policy::{MAX_MEMORY_LIMIT_BYTES, MAX_TIME_LIMIT, PolicyViolation, Sandbo
 
 use lutshark_model::{Location, RepoPath};
 use thiserror::Error;
+
+pub use interp::{DEADLINE_CHECK_INTERVAL, MAX_DEPTH, STEPS_PER_SECOND};
 
 /// A Tcl-based file to evaluate.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,8 +55,12 @@ pub struct CommandRecord {
     pub command: String,
     /// Arguments after Tcl substitution, as strings.
     pub args: Vec<String>,
-    /// Where the call appears in the source.
+    /// Where the call appears in the source: the first word of the
+    /// command, also inside loop and procedure bodies.
     pub location: Location,
+    /// Call sites of the enclosing procedure calls, outermost first; empty
+    /// for calls at the top level of the script.
+    pub via: Vec<Location>,
 }
 
 /// Everything recorded while evaluating one script.
@@ -61,6 +71,10 @@ pub struct Evaluation {
     /// Commands the script called that are neither safe nor substituted.
     /// They were not executed; the file is reported as partially indexed.
     pub unknown_commands: Vec<(String, Location)>,
+    /// Tcl errors (message and location of the innermost command). An error
+    /// aborts only the top-level command it occurred in; evaluation
+    /// continues with the next one.
+    pub errors: Vec<(String, Location)>,
 }
 
 /// Failure to evaluate a script.
@@ -78,6 +92,10 @@ pub enum TclError {
     /// The script exceeded the memory limit and was stopped.
     #[error("memory limit exceeded")]
     MemoryLimit,
+    /// The interpreter itself failed (a bug, never caused by the script's
+    /// semantics); nothing is reported for the script.
+    #[error("internal interpreter failure: {0}")]
+    Internal(String),
     /// The script raised a Tcl error.
     #[error("Tcl error at {location}: {message}")]
     Script {
@@ -115,6 +133,33 @@ impl TclEvaluator for NotImplementedEvaluator {
     ) -> Result<Evaluation, TclError> {
         policy.validate()?;
         Err(TclError::NotImplemented)
+    }
+}
+
+/// Stack size of the evaluation thread. Nesting is bounded by
+/// [`MAX_DEPTH`]; this leaves ample room for it in debug builds.
+const EVAL_STACK_BYTES: usize = 64 << 20;
+
+/// The sandboxed Tcl interpreter.
+///
+/// Evaluation runs on a dedicated thread with a large stack (nesting is
+/// bounded by [`MAX_DEPTH`]); the calling thread waits for it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SandboxEvaluator;
+
+impl TclEvaluator for SandboxEvaluator {
+    fn evaluate(&self, script: &TclScript, policy: &SandboxPolicy) -> Result<Evaluation, TclError> {
+        policy.validate()?;
+        std::thread::scope(|scope| {
+            let handle = std::thread::Builder::new()
+                .name("lutshark-tcl".into())
+                .stack_size(EVAL_STACK_BYTES)
+                .spawn_scoped(scope, || interp::run(script, policy))
+                .map_err(|e| TclError::Internal(format!("cannot start interpreter: {e}")))?;
+            handle
+                .join()
+                .map_err(|_| TclError::Internal("interpreter thread failed".into()))?
+        })
     }
 }
 
