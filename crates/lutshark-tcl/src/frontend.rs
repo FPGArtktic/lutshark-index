@@ -136,6 +136,75 @@ pub fn base_name(pattern: &str) -> &str {
     }
 }
 
+/// Options whose value names a clock.
+const CLOCK_OPTIONS: &[&str] = &["-clock", "-master_clock", "-reference_clock"];
+
+/// The clock a `create_clock` / `create_generated_clock` call declares:
+/// its `-name`, or (as Quartus does) the name of its first target.
+#[must_use]
+pub fn clock_declared(record: &CommandRecord) -> Option<String> {
+    if !matches!(
+        record.command.as_str(),
+        "create_clock" | "create_generated_clock"
+    ) {
+        return None;
+    }
+    let mut args = record.args.iter();
+    while let Some(a) = args.next() {
+        if a == "-name" {
+            return args.next().cloned();
+        }
+    }
+    objects(record).into_iter().next().map(|(p, _)| p)
+}
+
+/// Names of clocks a recorded command refers to: values of `-clock`,
+/// `-master_clock`, `[get_clocks ...]` queries anywhere, and the clocks in
+/// `-group` lists of `set_clock_groups`.
+#[must_use]
+pub fn clock_refs(record: &CommandRecord) -> Vec<String> {
+    let mut out = Vec::new();
+    let push_value = |v: &str, out: &mut Vec<String>| {
+        if let Some((q, patterns)) = collection(v) {
+            if q == "get_clocks" {
+                out.extend(patterns);
+            }
+        } else {
+            match list::parse_list(v) {
+                Ok(items) => out.extend(items.into_iter().filter(|i| !i.starts_with('-'))),
+                Err(_) => out.push(v.to_owned()),
+            }
+        }
+    };
+    let mut args = record.args.iter();
+    while let Some(a) = args.next() {
+        if CLOCK_OPTIONS.contains(&a.as_str())
+            || (record.command == "set_clock_groups" && a == "-group")
+        {
+            if let Some(v) = args.next() {
+                if a == "-group" {
+                    // A group is a list of clock names or queries.
+                    match list::parse_list(v) {
+                        Ok(items) => {
+                            for i in items {
+                                push_value(&i, &mut out);
+                            }
+                        }
+                        Err(_) => push_value(v, &mut out),
+                    }
+                } else {
+                    push_value(v, &mut out);
+                }
+            }
+        } else if let Some((q, patterns)) = collection(a)
+            && q == "get_clocks"
+        {
+            out.extend(patterns);
+        }
+    }
+    out
+}
+
 /// Design-object names a recorded command refers to, with the query or
 /// option they came from.
 #[must_use]
@@ -148,13 +217,20 @@ pub fn objects(record: &CommandRecord) -> Vec<(String, String)> {
     }
     let mut args = record.args.iter().peekable();
     while let Some(a) = args.next() {
-        if let Some((query, patterns)) = collection(a) {
-            out.extend(patterns.into_iter().map(|p| (p, query.clone())));
+        if CLOCK_OPTIONS.contains(&a.as_str()) {
+            // A clock, not a design object (see clock_refs).
+            args.next();
+        } else if let Some((query, patterns)) = collection(a) {
+            if query != "get_clocks" {
+                out.extend(patterns.into_iter().map(|p| (p, query.clone())));
+            }
         } else if OBJECT_OPTIONS.contains(&a.as_str())
             && let Some(value) = args.next()
         {
             if let Some((query, patterns)) = collection(value) {
-                out.extend(patterns.into_iter().map(|p| (p, query.clone())));
+                if query != "get_clocks" {
+                    out.extend(patterns.into_iter().map(|p| (p, query.clone())));
+                }
             } else {
                 out.push((value.clone(), a.clone()));
             }
@@ -194,6 +270,7 @@ impl Frontend for TclFrontend {
         let info = self.info();
         let prov = info.provenance(&input.commit);
         let mut out = FrontendOutput::empty(info, input.commit.clone());
+        let mut evaluated = Vec::new();
         for f in &input.files {
             let lang = Language::from_path(&f.path);
             let Some(dialect) = lang.and_then(dialect) else {
@@ -224,6 +301,75 @@ impl Frontend for TclFrontend {
                     continue;
                 }
             };
+            let status = if eval.unknown_commands.is_empty() && eval.errors.is_empty() {
+                CoverageStatus::Indexed
+            } else {
+                let mut unknown: Vec<&str> = eval
+                    .unknown_commands
+                    .iter()
+                    .map(|(c, _)| c.as_str())
+                    .collect();
+                unknown.sort_unstable();
+                unknown.dedup();
+                let mut parts = Vec::new();
+                if !unknown.is_empty() {
+                    parts.push(format!(
+                        "{} call(s) of unknown command(s) not executed: {}",
+                        eval.unknown_commands.len(),
+                        unknown.join(", ")
+                    ));
+                }
+                if let Some((msg, loc)) = eval.errors.first() {
+                    parts.push(format!(
+                        "{} Tcl error(s), first at line {}: {msg}",
+                        eval.errors.len(),
+                        loc.start.line()
+                    ));
+                }
+                CoverageStatus::Partial {
+                    reason: parts.join("; "),
+                }
+            };
+            out.coverage.record(f.path.clone(), lang, status);
+            if let Some(l) = lang {
+                evaluated.push((f.path.clone(), l, eval));
+            }
+        }
+
+        // Clock declarations across all files of the commit (Quartus has one
+        // clock namespace per project).
+        let mut clocks: std::collections::BTreeMap<String, Vec<lutshark_model::SymbolId>> =
+            std::collections::BTreeMap::new();
+        for (_, lang, eval) in &evaluated {
+            for rec in &eval.records {
+                let Some(name) = clock_declared(rec) else {
+                    continue;
+                };
+                let loc = &rec.location;
+                let id = lutshark_model::SymbolId::new(format!(
+                    "tcl:clock:{}:{}:{}:{name}",
+                    loc.path,
+                    loc.start.line(),
+                    loc.start.column()
+                ))
+                .map_err(|e| FrontendError::Backend(e.to_string()))?;
+                if out.symbols.iter().any(|s| s.id == id) {
+                    continue;
+                }
+                clocks.entry(name.clone()).or_default().push(id.clone());
+                out.symbols.push(lutshark_model::Symbol {
+                    id,
+                    name,
+                    kind: lutshark_model::SymbolKind::Clock,
+                    language: *lang,
+                    location: loc.clone(),
+                    parent: None,
+                    provenance: prov.clone(),
+                });
+            }
+        }
+
+        for (_, _, eval) in &evaluated {
             for rec in &eval.records {
                 let command = render(rec);
                 // set_global_assignment -name TOP_LEVEL_ENTITY <name>
@@ -263,37 +409,35 @@ impl Frontend for TclFrontend {
                         provenance: prov.clone(),
                     });
                 }
+                for clock in clock_refs(rec) {
+                    let (target, confidence, note) = match clocks.get(&clock).map(Vec::as_slice) {
+                        Some([id]) => (
+                            ReferenceTarget::Symbol { id: id.clone() },
+                            Confidence::Resolved,
+                            "clock defined by create_clock".to_owned(),
+                        ),
+                        Some(many) => (
+                            ReferenceTarget::Unresolved { name: clock.clone() },
+                            Confidence::Unresolved,
+                            format!("{} clocks with this name", many.len()),
+                        ),
+                        None => (
+                            ReferenceTarget::Unresolved { name: clock.clone() },
+                            Confidence::Unresolved,
+                            "no create_clock with this name (derived PLL clocks are not modelled yet)"
+                                .to_owned(),
+                        ),
+                    };
+                    out.references.push(Reference {
+                        kind: ReferenceKind::Use,
+                        location: rec.location.clone(),
+                        target,
+                        confidence,
+                        detail: Some(format!("{command} \u{2014} {note}")),
+                        provenance: prov.clone(),
+                    });
+                }
             }
-            let status = if eval.unknown_commands.is_empty() && eval.errors.is_empty() {
-                CoverageStatus::Indexed
-            } else {
-                let mut unknown: Vec<&str> = eval
-                    .unknown_commands
-                    .iter()
-                    .map(|(c, _)| c.as_str())
-                    .collect();
-                unknown.sort_unstable();
-                unknown.dedup();
-                let mut parts = Vec::new();
-                if !unknown.is_empty() {
-                    parts.push(format!(
-                        "{} call(s) of unknown command(s) not executed: {}",
-                        eval.unknown_commands.len(),
-                        unknown.join(", ")
-                    ));
-                }
-                if let Some((msg, loc)) = eval.errors.first() {
-                    parts.push(format!(
-                        "{} Tcl error(s), first at line {}: {msg}",
-                        eval.errors.len(),
-                        loc.start.line()
-                    ));
-                }
-                CoverageStatus::Partial {
-                    reason: parts.join("; "),
-                }
-            };
-            out.coverage.record(f.path.clone(), lang, status);
         }
         Ok(out)
     }
@@ -327,12 +471,20 @@ mod tests {
         let refs: Vec<_> = out
             .references
             .iter()
+            .filter(|r| r.kind == ReferenceKind::Constraint)
             .map(|r| match &r.target {
                 ReferenceTarget::Unresolved { name } => (name.as_str(), r.location.start.line()),
                 ReferenceTarget::Symbol { .. } => ("?", 0),
             })
             .collect();
         assert_eq!(refs, [("clk", 2), ("key", 3), ("key", 3)]);
+        // Both delays name the clock `c`, which create_clock declares.
+        let clock_uses = out
+            .references
+            .iter()
+            .filter(|r| r.kind == ReferenceKind::Use && r.confidence == Confidence::Resolved)
+            .count();
+        assert_eq!(clock_uses, 2);
         let d = out.references[0].detail.as_deref().unwrap();
         assert!(
             d.starts_with("create_clock -name c -period 20.0 [get_ports clk]"),
@@ -388,6 +540,48 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert_eq!(out.references.len(), 1, "evaluation continued after exec");
+    }
+
+    #[test]
+    fn clocks_are_declared_and_referenced() {
+        let src = "create_clock -name clk_50 -period 20 [get_ports clk]\n\
+                   create_clock -period 10 [get_ports aux_clk]\n\
+                   set_input_delay -clock clk_50 1 [get_ports rst_n]\n\
+                   set_clock_groups -asynchronous -group {clk_50} -group [get_clocks aux_clk]\n\
+                   set_false_path -from [get_clocks clk_50] -to [get_ports led]\n";
+        let input = input(&[("t.sdc", src)]);
+        let out = TclFrontend::new().index(&input).unwrap();
+        assert_eq!(out.validate(&input), vec![]);
+        let clocks: Vec<_> = out
+            .symbols
+            .iter()
+            .filter(|s| s.kind == lutshark_model::SymbolKind::Clock)
+            .map(|s| (s.name.as_str(), s.location.start.line()))
+            .collect();
+        assert_eq!(clocks, [("clk_50", 1), ("aux_clk", 2)]);
+        let clk50 = &out.symbols[0].id;
+        let uses: Vec<u32> = out
+            .references
+            .iter()
+            .filter(|r| r.target == ReferenceTarget::Symbol { id: clk50.clone() })
+            .map(|r| r.location.start.line())
+            .collect();
+        assert_eq!(uses, [3, 4, 5]);
+        assert!(out.references.iter().all(|r| match &r.target {
+            ReferenceTarget::Unresolved { name } => name != "clk_50",
+            ReferenceTarget::Symbol { .. } => true,
+        }));
+        // Ports stay ports: rst_n, led and the clock targets are objects.
+        let ports: Vec<_> = out
+            .references
+            .iter()
+            .filter(|r| r.kind == ReferenceKind::Constraint)
+            .filter_map(|r| match &r.target {
+                ReferenceTarget::Unresolved { name } => Some(name.as_str()),
+                ReferenceTarget::Symbol { .. } => None,
+            })
+            .collect();
+        assert_eq!(ports, ["clk", "aux_clk", "rst_n", "led"]);
     }
 
     #[test]
