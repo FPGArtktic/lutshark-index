@@ -3,6 +3,8 @@
 
 # lutshark-index
 
+🇵🇱 **Proudly developed in Poland**
+
 A source-level cross-referencer for Intel/Altera Quartus FPGA projects,
 in the spirit of Bootlin Elixir. It indexes a git repository and serves a
 web UI that answers "what connects to what":
