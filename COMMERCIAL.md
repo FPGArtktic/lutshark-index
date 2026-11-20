@@ -39,10 +39,13 @@ repository.
 It is the copyright holder's policy to grant the commercial licence free
 of charge, for non-commercial use, to:
 
-- fully open-source projects;
-- universities and other academic institutions;
-- state administration, including for example military and police
-  organisations.
+- fully open-source projects, worldwide;
+- universities and other academic institutions, worldwide;
+- state administration, military and police organisations belonging to
+  the Republic of Poland.
+
+State administration, military and police organisations of other
+countries may request the commercial licence on the usual terms.
 
 This is a statement of the copyright holder's licensing policy. It is
 **not** an additional term or restriction of the AGPL, and it does not
