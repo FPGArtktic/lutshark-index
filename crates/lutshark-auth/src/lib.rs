@@ -26,13 +26,19 @@ mod config;
 mod password;
 mod role;
 mod session;
+mod throttle;
 
 pub use config::{AuthConfig, AuthMode, UserConfig};
-pub use password::{hash_password, verify_password};
+pub use password::{
+    MAX_PASSWORD_BYTES, MIN_PASSWORD_CHARS, check_hash_strength, check_password_policy,
+    hash_password, verify_password,
+};
 pub use role::{Permission, Role};
 pub use session::{SessionToken, Sessions};
+pub use throttle::{LoginLimitConfig, LoginThrottle};
 
-use std::time::Duration;
+use std::net::IpAddr;
+use std::time::{Duration, Instant};
 
 use thiserror::Error;
 
@@ -42,6 +48,16 @@ pub enum AuthError {
     /// User name or password is wrong. Deliberately does not say which.
     #[error("invalid user name or password")]
     InvalidCredentials,
+    /// Too many failed attempts for this user name or client address;
+    /// the password was not checked.
+    #[error("too many failed login attempts; retry in {} s", .retry_after.as_secs().max(1))]
+    TooManyAttempts {
+        /// How long until the lockout ends.
+        retry_after: Duration,
+    },
+    /// A new password does not meet the password policy.
+    #[error("password rejected: {0}")]
+    WeakPassword(String),
     /// Login was attempted in mode `none`.
     #[error("login is disabled (auth.mode = \"none\")")]
     LoginDisabled,
@@ -78,6 +94,7 @@ impl Principal {
 pub struct Authenticator {
     config: AuthConfig,
     sessions: Sessions,
+    throttle: LoginThrottle,
     dummy_hash: String,
 }
 
@@ -93,10 +110,12 @@ impl Authenticator {
     pub fn new(config: AuthConfig) -> Result<Self, AuthError> {
         config.validate()?;
         let sessions = Sessions::new(Duration::from_secs(config.session_ttl_secs));
+        let throttle = LoginThrottle::new(config.login_limit);
         let dummy_hash = hash_password("lutshark-timing-equaliser")?;
         Ok(Self {
             config,
             sessions,
+            throttle,
             dummy_hash,
         })
     }
@@ -125,17 +144,28 @@ impl Authenticator {
         }
     }
 
-    /// Checks credentials and opens a session.
+    /// Checks credentials and opens a session. `addr` is the client
+    /// address, used for attempt limiting.
     ///
     /// # Errors
     ///
     /// [`AuthError::LoginDisabled`] in mode `none`,
+    /// [`AuthError::TooManyAttempts`] while the user name or address is
+    /// locked out (the password is not checked),
     /// [`AuthError::InvalidCredentials`] if the user does not exist or the
     /// password is wrong, [`AuthError::Crypto`] or [`AuthError::Poisoned`]
     /// on internal failure.
-    pub fn login(&self, user: &str, password: &str) -> Result<SessionToken, AuthError> {
+    pub fn login(
+        &self,
+        user: &str,
+        password: &str,
+        addr: Option<IpAddr>,
+    ) -> Result<SessionToken, AuthError> {
         if self.config.mode == AuthMode::None {
             return Err(AuthError::LoginDisabled);
+        }
+        if let Some(retry_after) = self.throttle.check(user, addr, Instant::now())? {
+            return Err(AuthError::TooManyAttempts { retry_after });
         }
         let found = self.config.users.iter().find(|u| u.name == user);
         // Always run one verification so that unknown users take as long
@@ -143,11 +173,17 @@ impl Authenticator {
         let hash = found.map_or(self.dummy_hash.as_str(), |u| u.password_hash.as_str());
         let ok = verify_password(hash, password);
         match found {
-            Some(u) if ok => self.sessions.create(Principal {
-                user: Some(u.name.clone()),
-                role: u.role,
-            }),
-            _ => Err(AuthError::InvalidCredentials),
+            Some(u) if ok => {
+                self.throttle.record_success(user)?;
+                self.sessions.create(Principal {
+                    user: Some(u.name.clone()),
+                    role: u.role,
+                })
+            }
+            _ => {
+                self.throttle.record_failure(user, addr, Instant::now())?;
+                Err(AuthError::InvalidCredentials)
+            }
         }
     }
 
@@ -200,14 +236,17 @@ mod tests {
                 role: Role::Viewer
             })
         );
-        assert!(matches!(a.login("x", "y"), Err(AuthError::LoginDisabled)));
+        assert!(matches!(
+            a.login("x", "y", None),
+            Err(AuthError::LoginDisabled)
+        ));
     }
 
     #[test]
     fn local_login_creates_and_ends_session() {
         let a = Authenticator::new(local(vec![user("alice", "s3cret!", Role::Auditor)])).unwrap();
         assert_eq!(a.anonymous(), None);
-        let token = a.login("alice", "s3cret!").unwrap();
+        let token = a.login("alice", "s3cret!", None).unwrap();
         let p = a.session(token.as_str()).unwrap().unwrap();
         assert_eq!(p.user.as_deref(), Some("alice"));
         assert!(p.can(Permission::ViewCoverage));
@@ -218,8 +257,25 @@ mod tests {
     #[test]
     fn wrong_password_and_unknown_user_look_the_same() {
         let a = Authenticator::new(local(vec![user("alice", "right", Role::Viewer)])).unwrap();
-        let e1 = a.login("alice", "wrong").unwrap_err().to_string();
-        let e2 = a.login("bob", "right").unwrap_err().to_string();
+        let e1 = a.login("alice", "wrong", None).unwrap_err().to_string();
+        let e2 = a.login("bob", "right", None).unwrap_err().to_string();
         assert_eq!(e1, e2);
+    }
+
+    #[test]
+    fn repeated_failures_lock_out_even_the_right_password() {
+        let mut cfg = local(vec![user("alice", "right", Role::Viewer)]);
+        cfg.login_limit.max_failures_per_user = 2;
+        let a = Authenticator::new(cfg).unwrap();
+        for _ in 0..2 {
+            assert!(matches!(
+                a.login("alice", "wrong", None),
+                Err(AuthError::InvalidCredentials)
+            ));
+        }
+        assert!(matches!(
+            a.login("alice", "right", None),
+            Err(AuthError::TooManyAttempts { .. })
+        ));
     }
 }

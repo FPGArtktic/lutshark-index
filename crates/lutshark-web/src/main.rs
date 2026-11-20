@@ -4,12 +4,13 @@
 //! The `lutshark` command: `serve`, `check-config` and `hash-password`.
 
 use std::io::{BufRead, Write};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
-use lutshark_auth::{AuthError, hash_password};
+use lutshark_auth::{AuthError, check_password_policy, hash_password};
 use lutshark_store::MemoryStore;
 use lutshark_web::{AppState, Config, ConfigError};
 use thiserror::Error;
@@ -105,6 +106,7 @@ fn hash_from_stdin() -> Result<(), CliError> {
     if password.is_empty() {
         return Err(CliError::EmptyPassword);
     }
+    check_password_policy(password)?;
     let hash = hash_password(password)?;
     let mut out = std::io::stdout().lock();
     writeln!(out, "{hash}").map_err(io("writing hash"))?;
@@ -141,7 +143,8 @@ fn serve(path: &Path) -> Result<(), CliError> {
             .await
             .map_err(io("binding listen address"))?;
         tracing::info!(addr = %config.server.bind, "listening");
-        axum::serve(listener, lutshark_web::router(state))
+        let app = lutshark_web::router(state).into_make_service_with_connect_info::<SocketAddr>();
+        axum::serve(listener, app)
             .with_graceful_shutdown(shutdown_signal())
             .await
             .map_err(io("serving"))

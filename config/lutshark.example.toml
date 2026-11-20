@@ -24,7 +24,20 @@ session_ttl_secs = 28800
 # testing without TLS.
 cookie_secure = true
 
-# Users for mode = "local". Create a hash with:
+# Failed-login limits (mode = "local"). After max_failures_per_user
+# failures for one user name, or max_failures_per_address failures from one
+# client address, within window_secs, further attempts are refused for
+# lockout_secs; each further lockout doubles, up to max_lockout_secs.
+[auth.login_limit]
+max_failures_per_user = 5
+max_failures_per_address = 20
+window_secs = 900
+lockout_secs = 60
+max_lockout_secs = 900
+
+# Users for mode = "local". Passwords need at least 12 characters.
+# Hashes are Argon2id (m=64 MiB, t=3, p=4); weaker hashes are rejected.
+# Create a hash with:
 #   printf '%s\n' 'the password' | lutshark hash-password
 #
 # [[auth.users]]

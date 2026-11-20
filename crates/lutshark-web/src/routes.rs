@@ -4,9 +4,10 @@
 //! Route handlers.
 
 use std::fmt::Write as _;
+use std::net::SocketAddr;
 
-use axum::extract::{Form, Query, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::extract::{ConnectInfo, Form, Query, State};
+use axum::http::{Extensions, HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Json, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Router, middleware};
@@ -588,16 +589,24 @@ fn session_cookie(state: &AppState, value: &str, max_age: u64) -> String {
 async fn login_submit(
     State(state): State<AppState>,
     headers: HeaderMap,
+    extensions: Extensions,
     Form(form): Form<LoginForm>,
 ) -> Response {
+    // Present when served with connect info (always in `lutshark serve`).
+    let addr = extensions
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip());
+    let user = form.username.clone();
     // Argon2 is CPU bound; keep it off the async worker threads.
     let auth = state.auth.clone();
-    let result = tokio::task::spawn_blocking(move || auth.login(&form.username, &form.password))
-        .await
-        .unwrap_or_else(|e| Err(AuthError::Crypto(e.to_string())));
+    let result =
+        tokio::task::spawn_blocking(move || auth.login(&form.username, &form.password, addr))
+            .await
+            .unwrap_or_else(|e| Err(AuthError::Crypto(e.to_string())));
+    let client = addr.map_or_else(|| "unknown".to_owned(), |a| a.to_string());
     match result {
         Ok(token) => {
-            tracing::info!("login succeeded");
+            tracing::info!(user = %user, client = %client, "login succeeded");
             let cookie =
                 session_cookie(&state, token.as_str(), state.auth.config().session_ttl_secs);
             let mut res = Redirect::to("/").into_response();
@@ -610,8 +619,28 @@ async fn login_submit(
             }
         }
         Err(AuthError::LoginDisabled) => Redirect::to("/").into_response(),
+        Err(AuthError::TooManyAttempts { retry_after }) => {
+            // The user name is not logged on failure: people type
+            // passwords into the wrong field.
+            tracing::warn!(client = %client, "login refused: too many failed attempts");
+            let secs = retry_after.as_secs().max(1);
+            let mut res = (
+                StatusCode::TOO_MANY_REQUESTS,
+                Html(login_form(
+                    &state,
+                    &headers,
+                    Some(&format!(
+                        "Too many failed attempts. Try again in {secs} seconds."
+                    )),
+                )),
+            )
+                .into_response();
+            res.headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from(secs));
+            res
+        }
         Err(AuthError::InvalidCredentials) => {
-            tracing::warn!("login failed");
+            tracing::warn!(client = %client, "login failed");
             (
                 StatusCode::UNAUTHORIZED,
                 Html(login_form(

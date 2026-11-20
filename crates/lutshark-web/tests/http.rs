@@ -404,3 +404,27 @@ async fn about_page_is_public_and_links_source() {
     assert!(body.contains("/tree/") || body.contains("github.com"));
     assert!(body.contains("AGPL-3.0-only"));
 }
+
+#[tokio::test]
+async fn repeated_failures_get_429_with_retry_after() {
+    let app = local_app();
+    for _ in 0..5 {
+        let (status, _, _) = send(&app, login("victor", "wrong")).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    // Locked: even the right password is refused without being checked.
+    let (status, headers, body) = send(&app, login("victor", "victor-pw")).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(
+        headers[header::RETRY_AFTER]
+            .to_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+            > 0
+    );
+    assert!(body.contains("Too many failed attempts"));
+    assert!(!headers.contains_key(header::SET_COOKIE));
+    // Other users are not affected (no client address in oneshot tests).
+    session_cookie(&app, "alice", "alice-pw").await;
+}

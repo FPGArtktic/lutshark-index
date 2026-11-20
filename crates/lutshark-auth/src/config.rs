@@ -6,10 +6,9 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use argon2::password_hash::PasswordHash;
 use serde::Deserialize;
 
-use crate::{AuthError, Role};
+use crate::{AuthError, LoginLimitConfig, Role, check_hash_strength};
 
 /// Authentication mode.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -60,6 +59,8 @@ pub struct AuthConfig {
     /// Whether the session cookie carries the `Secure` attribute.
     /// Default: `true`.
     pub cookie_secure: bool,
+    /// Limits on failed logins (`[auth.login_limit]`).
+    pub login_limit: LoginLimitConfig,
     /// Users of mode `local`.
     pub users: Vec<UserConfig>,
 }
@@ -72,6 +73,7 @@ impl Default for AuthConfig {
             allow_anonymous_admin: false,
             session_ttl_secs: 8 * 60 * 60,
             cookie_secure: true,
+            login_limit: LoginLimitConfig::default(),
             users: Vec::new(),
         }
     }
@@ -85,7 +87,8 @@ impl AuthConfig {
     /// [`AuthError::Config`] if `admin` is granted anonymously without
     /// `allow_anonymous_admin`, if mode `local` has no users, if a user
     /// name is empty or duplicated, if a password hash is not an Argon2id
-    /// PHC string, or if the session lifetime is zero.
+    /// PHC string with at least the minimum parameters, if the session
+    /// lifetime is zero, or if `[auth.login_limit]` is invalid.
     pub fn validate(&self) -> Result<(), AuthError> {
         let err = |m: String| Err(AuthError::Config(m));
         if self.mode == AuthMode::None
@@ -96,6 +99,7 @@ impl AuthConfig {
                 "anonymous_role = \"admin\" requires allow_anonymous_admin = true".to_owned(),
             );
         }
+        self.login_limit.validate()?;
         if self.session_ttl_secs == 0 {
             return err("session_ttl_secs must be positive".to_owned());
         }
@@ -110,12 +114,10 @@ impl AuthConfig {
             if !names.insert(u.name.as_str()) {
                 return err(format!("duplicate user {:?}", u.name));
             }
-            let ok = PasswordHash::new(&u.password_hash)
-                .is_ok_and(|h| h.algorithm == argon2::Algorithm::Argon2id.ident());
-            if !ok {
+            if let Err(reason) = check_hash_strength(&u.password_hash) {
                 // Do not echo the hash.
                 return err(format!(
-                    "password_hash of user {:?} is not an Argon2id PHC string",
+                    "password_hash of user {:?} rejected: {reason}",
                     u.name
                 ));
             }
