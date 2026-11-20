@@ -1,0 +1,18 @@
+lutshark-index
+Copyright 2026 Mateusz Okulanis
+
+This product is licensed under the GNU Affero General Public License
+v3.0 only (AGPL-3.0-only), see LICENSE, or under a commercial licence,
+see COMMERCIAL.md.
+
+Third-party components
+----------------------
+
+Binary distributions (container images) include third-party Rust crates.
+Their licences and attributions are generated at build time with
+`cargo about` and shipped next to this file as THIRD-PARTY-NOTICES.html.
+All dependencies are restricted by deny.toml to licences compatible with
+both AGPL-3.0 and the commercial licence.
+
+External tools executed as separate processes (not linked) are listed in
+docs/admin/third-party.rst.

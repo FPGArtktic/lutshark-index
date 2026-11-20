@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+
+# Assistant instructions are local only and never committed.
+CLAUDE.md
+.claude/
+
+# Rust build output
+/target/
+
+# Documentation build output and local virtual environments
+/docs/_build/
+/.venv/
+
+# Editor and OS noise
+*.swp
+*~
+.DS_Store
+.idea/
+.vscode/
+
+# Local configuration and secrets
+/config/*.local.toml
+*.pem
+*.key
