@@ -41,7 +41,7 @@
 mod builtins;
 mod expr;
 mod format;
-mod list;
+pub(crate) mod list;
 mod lists;
 mod parser;
 mod strings;

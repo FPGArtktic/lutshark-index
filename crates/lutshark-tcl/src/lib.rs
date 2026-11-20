@@ -26,10 +26,14 @@
 //! evaluate Tcl at all.
 
 mod commands;
+mod frontend;
 mod interp;
 mod policy;
 
 pub use commands::{CORE_SAFE_COMMANDS, Dialect, SUBSTITUTE_COMMANDS, SubstituteCommand};
+pub use frontend::{
+    TOP_LEVEL_DETAIL, TclFrontend, base_name, dialect, evaluate_file, objects, render,
+};
 pub use policy::{MAX_MEMORY_LIMIT_BYTES, MAX_TIME_LIMIT, PolicyViolation, SandboxPolicy};
 
 use lutshark_model::{Location, RepoPath};
