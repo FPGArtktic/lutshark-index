@@ -82,6 +82,19 @@ Mount the certificate and key read-only and point ``[server.tls]`` at them:
        -v ./tls:/etc/lutshark/tls:ro,Z \
        lutshark-index
 
+Local demo
+----------
+
+``scripts/demo.sh`` builds the image, prepares example repositories in
+``./demo/repos`` (``demo-blinky`` replayed from
+``deploy/demo/demo-blinky/*.patch``, this repository, and five public
+Quartus projects cloned from upstream) and runs the container read-only,
+without capabilities, with ``deploy/demo/lutshark-demo.toml`` (no login,
+role ``auditor``) and the port published on ``127.0.0.1`` only.
+``scripts/demo.sh stop`` and ``scripts/demo.sh clean`` stop it and remove
+its data. Environment variables ``ENGINE``, ``PORT``, ``IMAGE``,
+``SKIP_BUILD``, ``NAME`` and ``VOLUME`` adjust it (see the script header).
+
 Licence files
 -------------
 

@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+#
+# Configuration of the demo started by scripts/demo.sh: no login, every
+# visitor is an auditor. The container listens on all of its interfaces,
+# but scripts/demo.sh publishes the port on 127.0.0.1 only, so the demo
+# is reachable from this computer alone. Do not use this file for a
+# server that others can reach.
+
+[server]
+bind = "0.0.0.0:8080"
+
+[auth]
+mode = "none"
+anonymous_role = "auditor"
+
+[repos]
+root = "/srv/lutshark/repos"
+
+[storage]
+path = "/var/lib/lutshark/index.sqlite3"

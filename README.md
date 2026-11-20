@@ -155,6 +155,40 @@ features planned for evaluations: threaded line comments,
 findings tagged with Common Criteria components, and Markdown/PDF
 reports.
 
+## Try the demo
+
+One command builds the container image, downloads a few public Quartus
+projects and starts lutshark-index on <http://127.0.0.1:8080/> (podman or
+docker, git and curl are needed):
+
+```sh
+git clone https://github.com/FPGArtktic/lutshark-index && cd lutshark-index
+scripts/demo.sh            # build, prepare repositories, start
+scripts/demo.sh stop       # stop the demo
+scripts/demo.sh clean      # also delete the index and the downloaded repositories
+```
+
+The demo indexes:
+
+| Project | What it shows |
+|---|---|
+| `demo-blinky` | a small DE10-Lite design with three tags: version switching, comparisons, file history, clocks and constraints resolved to ports |
+| `lutshark-index` | this repository: its test fixtures are three Quartus projects (plain Verilog, nested Platform Designer systems, Cyclone V HPS) |
+| [verilog-ethernet](https://github.com/alexforencich/verilog-ethernet) | a large Verilog code base |
+| [neorv32-setups](https://github.com/stnolting/neorv32-setups) | VHDL processor setups for several boards, Platform Designer components |
+| [fpga-partial-reconfig](https://github.com/intel/fpga-partial-reconfig) | Intel partial-reconfiguration reference designs |
+| [arrow-sockit-ghrd](https://github.com/arrow-socfpga/arrow-sockit-ghrd) | a Cyclone V SoC golden hardware reference design |
+| [VHDL-SDRAM-Controller-for-DE10-Lite](https://github.com/jmueller209/VHDL-SDRAM-Controller-for-DE10-Lite-FPGA-Board) | VHDL with SDC/QSF constraints |
+
+The first indexing takes a few minutes. The index is kept in a volume, so
+later starts are immediate. Downloading happens on your machine when the
+script runs; the server only reads the repositories, mounted read-only,
+and the port is published on `127.0.0.1` only (no login, every visitor
+is an auditor). `PORT=9000 scripts/demo.sh` uses another port;
+`IMAGE=ghcr.io/fpgartktic/lutshark-index:edge SKIP_BUILD=1 scripts/demo.sh`
+uses the published image instead of building one. The upstream projects
+keep their own licences.
+
 ## Quick start
 
 ```sh

@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Demo <demo@example.org>
+Date: Thu, 15 Oct 2026 10:00:00 -0400
+Subject: [PATCH 2/3] blink_div: add STEP parameter; fast divider counts by 2
+
+---
+ blink_div.v  | 3 ++-
+ blinky_top.v | 1 +
+ 2 files changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/blink_div.v b/blink_div.v
+index f4c3afe..89f20a4 100644
+--- a/blink_div.v
++++ b/blink_div.v
+@@ -6,6 +6,7 @@
+ `include "defs.vh"
+ 
+ module blink_div #(
++    parameter STEP    = 1,   // v1.1: counter increment
+     parameter integer DIV_BIT = 24,
+     parameter         INVERT  = 1'b0
+ ) (
+@@ -21,7 +22,7 @@ module blink_div #(
+         if (!rst_n)
+             count <= {`CNT_WIDTH{1'b0}};
+         else if (enable)
+-            count <= count + 1'b1;
++            count <= count + STEP;
+     end
+ 
+     assign tick = count[DIV_BIT] ^ INVERT;
+diff --git a/blinky_top.v b/blinky_top.v
+index fa4510f..23547ba 100644
+--- a/blinky_top.v
++++ b/blinky_top.v
+@@ -29,6 +29,7 @@ module blinky_top (
+     );
+ 
+     blink_div #(
++        .STEP   (2),
+         .DIV_BIT(`CNT_WIDTH - 4),
+         .INVERT (1'b1)
+     ) u_div_fast (

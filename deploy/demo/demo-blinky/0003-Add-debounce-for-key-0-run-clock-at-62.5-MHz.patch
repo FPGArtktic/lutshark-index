@@ -1,0 +1,67 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Demo <demo@example.org>
+Date: Sun, 1 Nov 2026 10:00:00 -0500
+Subject: [PATCH 3/3] Add debounce for key[0]; run clock at 62.5 MHz
+
+---
+ blinky.qsf   |  1 +
+ blinky.sdc   |  2 +-
+ blinky_top.v |  3 +++
+ debounce.v   | 14 ++++++++++++++
+ 4 files changed, 19 insertions(+), 1 deletion(-)
+ create mode 100644 debounce.v
+
+diff --git a/blinky.qsf b/blinky.qsf
+index 94dc331..14a8273 100644
+--- a/blinky.qsf
++++ b/blinky.qsf
+@@ -41,3 +41,4 @@ set_location_assignment PIN_A11 -to led[8]
+ set_location_assignment PIN_B11 -to led[9]
+ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led[*]
+ set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to led[*]
++set_global_assignment -name VERILOG_FILE debounce.v
+diff --git a/blinky.sdc b/blinky.sdc
+index 096e682..28a845f 100644
+--- a/blinky.sdc
++++ b/blinky.sdc
+@@ -3,7 +3,7 @@
+ #
+ # Timing constraints for the "simple" fixture.
+ 
+-set clk_period 20.000
++set clk_period 16.000
+ 
+ create_clock -name clk_50 -period $clk_period [get_ports clk]
+ derive_clock_uncertainty
+diff --git a/blinky_top.v b/blinky_top.v
+index 23547ba..71d3da8 100644
+--- a/blinky_top.v
++++ b/blinky_top.v
+@@ -51,4 +51,7 @@ module blinky_top (
+     assign led[1]   = fast_tick;
+     assign led[9:2] = pattern;
+ 
++    wire key0_clean;
++    debounce #(.N(20)) u_debounce (.clk(clk), .rst_n(rst_n), .btn(key[0]), .btn_q(key0_clean));
++
+ endmodule
+diff --git a/debounce.v b/debounce.v
+new file mode 100644
+index 0000000..c0e5f48
+--- /dev/null
++++ b/debounce.v
+@@ -0,0 +1,14 @@
++// Debounce a push button: output follows input after N stable cycles.
++module debounce #(parameter N = 16) (
++    input  wire clk,
++    input  wire rst_n,
++    input  wire btn,
++    output reg  btn_q
++);
++    reg [N-1:0] cnt;
++    always @(posedge clk or negedge rst_n)
++        if (!rst_n) begin cnt <= 0; btn_q <= 1'b0; end
++        else if (btn == btn_q) cnt <= 0;
++        else if (&cnt) btn_q <= btn;
++        else cnt <= cnt + 1'b1;
++endmodule

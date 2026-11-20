@@ -23,3 +23,6 @@ CLAUDE.md
 /config/*.local.toml
 *.pem
 *.key
+
+# Repositories and data of scripts/demo.sh
+/demo/
