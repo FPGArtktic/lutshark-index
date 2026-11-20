@@ -162,15 +162,26 @@ impl FrontendOutput {
         for path in self.coverage.missing(paths.iter().copied()) {
             issues.push(ValidationIssue::MissingCoverage { path });
         }
-        for path in self.coverage.duplicates() {
-            issues.push(ValidationIssue::DuplicateCoverage { path });
-        }
         for e in &self.coverage.entries {
             if !expected.contains(&e.path) {
                 issues.push(ValidationIssue::UnexpectedCoverage {
                     path: e.path.clone(),
                 });
             }
+        }
+        issues.extend(self.check_consistency());
+        issues
+    }
+
+    /// Checks the invariants that do not depend on the input: coverage
+    /// entries are unique, symbol ids are unique, references agree with
+    /// their confidence, and all provenance matches this output. Used by
+    /// consumers (for example the store) that no longer have the input.
+    #[must_use]
+    pub fn check_consistency(&self) -> Vec<ValidationIssue> {
+        let mut issues = Vec::new();
+        for path in self.coverage.duplicates() {
+            issues.push(ValidationIssue::DuplicateCoverage { path });
         }
 
         let mut ids = BTreeSet::new();
