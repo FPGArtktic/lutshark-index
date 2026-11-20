@@ -3,7 +3,9 @@
 
 [workspace]
 resolver = "3"
-members = []
+members = [
+  "crates/lutshark-model",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,14 +17,15 @@ authors = ["Mateusz Okulanis"]
 publish = false
 
 [workspace.dependencies]
-# Internal crates. The dependency direction is strictly downward:
+# Internal crates are added here as soon as another crate depends on
+# them. The dependency direction is strictly downward:
 # web -> {auth, store, frontends, tcl} -> model.
-lutshark-model = { path = "crates/lutshark-model" }
-lutshark-hdl-verilog = { path = "crates/lutshark-hdl-verilog" }
-lutshark-hdl-vhdl = { path = "crates/lutshark-hdl-vhdl" }
-lutshark-tcl = { path = "crates/lutshark-tcl" }
-lutshark-store = { path = "crates/lutshark-store" }
-lutshark-auth = { path = "crates/lutshark-auth" }
+
+# External crates. Every addition is justified in its commit message and
+# must pass `cargo deny check`.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
