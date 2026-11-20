@@ -26,6 +26,9 @@ const DEFAULT_LIMIT: usize = 50;
 
 mod browse;
 mod diff;
+mod raw;
+
+pub(crate) use raw::has_image_extension;
 
 pub(crate) fn router(state: AppState) -> Router {
     Router::new()
@@ -42,6 +45,7 @@ pub(crate) fn router(state: AppState) -> Router {
             "/p/{project}/{version}/source/{*path}",
             get(browse::source_path),
         )
+        .route("/p/{project}/{version}/raw/{*path}", get(raw::raw_file))
         .route(
             "/p/{project}/{version}/ident/{name}",
             get(browse::ident_page),
@@ -63,13 +67,14 @@ pub(crate) fn router(state: AppState) -> Router {
 
 async fn security_headers(mut res: Response) -> Response {
     let h = res.headers_mut();
-    h.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(
-            "default-src 'none'; style-src 'self'; form-action 'self'; \
+    // Images only from this server (the raw route, which serves nothing but
+    // images); never scripts. A handler may set a stricter policy (the raw
+    // route does), which is kept.
+    h.entry(header::CONTENT_SECURITY_POLICY)
+        .or_insert(HeaderValue::from_static(
+            "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; \
              frame-ancestors 'none'; base-uri 'none'",
-        ),
-    );
+        ));
     h.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),

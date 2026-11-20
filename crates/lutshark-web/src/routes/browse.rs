@@ -540,6 +540,7 @@ async fn source(
         _ => None,
     };
     let to_url = |p: &str| path_url(&info.name, &v.name, p);
+    let raw = |p: &str| super::raw::raw_url(&info.name, &v.name, p);
     let history = match &view {
         View::File(_, h) => Some(h.clone()),
         View::Dir(..) => None,
@@ -559,6 +560,7 @@ async fn source(
                     &crate::markdown::Links {
                         dir,
                         to_url: &to_url,
+                        raw_url: &raw,
                     },
                 );
                 let _ = write!(
@@ -576,7 +578,25 @@ async fn source(
             let md = path
                 .as_ref()
                 .is_some_and(|p| crate::markdown::is_markdown(p.as_str()));
-            if md && params.view != "source" {
+            let image = path
+                .as_ref()
+                .and_then(|p| super::raw::image_type(p.as_str(), &bytes));
+            if let (Some(mime), Some(p)) = (image, path.as_ref())
+                && (mime != super::raw::SVG || params.view != "source")
+            {
+                let name = p.as_str().rsplit('/').next().unwrap_or_default();
+                let tabs = if mime == super::raw::SVG {
+                    "<div class=\"tabs\"><a class=\"active\" href=\"?\">Preview</a><a href=\"?view=source\">Source</a></div>"
+                } else {
+                    ""
+                };
+                format!(
+                    "{tabs}<div class=\"filebar\"><span class=\"badge\">{}</span><span class=\"badge\">{}</span></div>{}",
+                    escape(mime),
+                    human_size(bytes.len() as u64),
+                    super::raw::preview(&info.name, &v.name, p.as_str(), name)
+                )
+            } else if md && params.view != "source" {
                 let p = path.as_ref().map_or("", RepoPath::as_str);
                 let dir = p.rsplit_once('/').map_or("", |(d, _)| d);
                 let body = crate::markdown::render(
@@ -584,6 +604,7 @@ async fn source(
                     &crate::markdown::Links {
                         dir,
                         to_url: &to_url,
+                        raw_url: &raw,
                     },
                 );
                 format!(
@@ -619,6 +640,8 @@ async fn source(
             } else {
                 let tabs = if md {
                     "<div class=\"tabs\"><a href=\"?\">Rendered</a><a class=\"active\" href=\"?view=source\">Source</a></div>"
+                } else if image == Some(super::raw::SVG) {
+                    "<div class=\"tabs\"><a href=\"?\">Preview</a><a class=\"active\" href=\"?view=source\">Source</a></div>"
                 } else {
                     ""
                 };

@@ -12,9 +12,11 @@
 //!   relative links to the source browser of the same version; any other
 //!   scheme (`javascript:`, `data:`, `file:` ...) drops the link and keeps
 //!   its text;
-//! * never loads images: an image becomes a link to its file (relative) or
-//!   to its URL (absolute), so that viewing a README makes no request to a
-//!   third party and the CSP can stay `default-src 'none'`.
+//! * shows images of the same repository through the raw route (which
+//!   serves nothing but images), linked to their page in the source
+//!   browser; any other image becomes a link to its URL and is never
+//!   loaded, so that viewing a README makes no request to a third party
+//!   and the CSP allows images from the server only.
 
 use pulldown_cmark::{CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html};
 
@@ -25,6 +27,8 @@ pub struct Links<'a> {
     pub dir: &'a str,
     /// Maps a repository path to its URL in the source browser.
     pub to_url: &'a dyn Fn(&str) -> String,
+    /// Maps a repository path to its URL through the raw (images) route.
+    pub raw_url: &'a dyn Fn(&str) -> String,
 }
 
 /// Resolves `target` against the file's directory. Returns `None` for
@@ -82,6 +86,34 @@ fn safe_url(dest: &str, links: &Links<'_>) -> Option<String> {
     Some(format!("{}{frag}", (links.to_url)(&path)))
 }
 
+/// How an image of the Markdown source is rendered.
+#[derive(Clone, Copy)]
+enum ImageMode {
+    /// Shown, from the raw route, inside a link to its page.
+    Inline,
+    /// Replaced by a link to its URL.
+    Link,
+    /// Unsafe URL: only its alt text remains.
+    Dropped,
+}
+
+/// The repository path of an image that is shown inline: a relative URL
+/// inside the repository with an image file extension.
+fn repo_image(dest: &str, links: &Links<'_>) -> Option<String> {
+    let lower = dest.trim().to_ascii_lowercase();
+    let has_scheme = lower.split_once(':').is_some_and(|(s, _)| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    });
+    if has_scheme || lower.starts_with("//") || lower.starts_with('#') {
+        return None;
+    }
+    let resolved = resolve(links.dir, dest.trim())?;
+    let path = resolved.split('#').next().unwrap_or_default().to_owned();
+    (!path.is_empty() && crate::routes::has_image_extension(&path)).then_some(path)
+}
+
 /// Removes HTML comments from a piece of raw HTML. `open` carries an
 /// unterminated comment over to the next piece (pulldown-cmark reports an
 /// HTML block line by line).
@@ -116,70 +148,89 @@ pub fn render(source: &str, links: &Links<'_>) -> String {
         | Options::ENABLE_HEADING_ATTRIBUTES
         | Options::ENABLE_GFM;
     let mut dropped_links = 0usize;
-    let mut in_image = false;
+    // How each open image is rendered, innermost last.
+    let mut images: Vec<ImageMode> = Vec::new();
     let mut in_comment = false;
-    let events = Parser::new_ext(source, opts).filter_map(|ev| match ev {
-        // Raw HTML is shown as text; comments are dropped.
-        Event::Html(h) | Event::InlineHtml(h) => {
-            let text = strip_comments(&h, &mut in_comment);
-            if text.trim().is_empty() {
-                None
-            } else {
-                Some(Event::Text(CowStr::from(text)))
+    let events = Parser::new_ext(source, opts).flat_map(|ev| -> Vec<Event<'_>> {
+        match ev {
+            // Raw HTML is shown as text; comments are dropped.
+            Event::Html(h) | Event::InlineHtml(h) => {
+                let text = strip_comments(&h, &mut in_comment);
+                if text.trim().is_empty() {
+                    vec![]
+                } else {
+                    vec![Event::Text(CowStr::from(text))]
+                }
             }
-        }
-        Event::Start(Tag::Link {
-            link_type,
-            dest_url,
-            title,
-            id,
-        }) => {
-            if let Some(u) = safe_url(&dest_url, links) {
-                Some(Event::Start(Tag::Link {
-                    link_type,
-                    dest_url: CowStr::from(u),
-                    title,
-                    id,
-                }))
-            } else {
-                dropped_links += 1;
-                None
+            Event::Start(Tag::Link {
+                link_type,
+                dest_url,
+                title,
+                id,
+            }) => {
+                if let Some(u) = safe_url(&dest_url, links) {
+                    vec![Event::Start(Tag::Link {
+                        link_type,
+                        dest_url: CowStr::from(u),
+                        title,
+                        id,
+                    })]
+                } else {
+                    dropped_links += 1;
+                    vec![]
+                }
             }
-        }
-        Event::End(TagEnd::Link) if dropped_links > 0 => {
-            dropped_links -= 1;
-            None
-        }
-        // Images become links; their alt text is the link text.
-        Event::Start(Tag::Image {
-            dest_url,
-            title,
-            id,
-            ..
-        }) => {
-            in_image = true;
-            if let Some(u) = safe_url(&dest_url, links) {
-                Some(Event::Start(Tag::Link {
-                    link_type: LinkType::Inline,
-                    dest_url: CowStr::from(u),
-                    title,
-                    id,
-                }))
-            } else {
-                dropped_links += 1;
-                None
-            }
-        }
-        Event::End(TagEnd::Image) if in_image => {
-            in_image = false;
-            if dropped_links > 0 {
+            Event::End(TagEnd::Link) if dropped_links > 0 => {
                 dropped_links -= 1;
-                None
-            } else {
-                Some(Event::End(TagEnd::Link))
+                vec![]
             }
+            Event::Start(Tag::Image {
+                link_type,
+                dest_url,
+                title,
+                id,
+            }) => {
+                // Images of this repository are shown, linked to their page.
+                if let Some(path) = repo_image(&dest_url, links) {
+                    images.push(ImageMode::Inline);
+                    vec![
+                        Event::Start(Tag::Link {
+                            link_type: LinkType::Inline,
+                            dest_url: CowStr::from((links.to_url)(&path)),
+                            title: title.clone(),
+                            id: id.clone(),
+                        }),
+                        Event::Start(Tag::Image {
+                            link_type,
+                            dest_url: CowStr::from((links.raw_url)(&path)),
+                            title,
+                            id,
+                        }),
+                    ]
+                } else if let Some(u) = safe_url(&dest_url, links) {
+                    // Any other image becomes a link; its alt text is the
+                    // link text.
+                    images.push(ImageMode::Link);
+                    vec![Event::Start(Tag::Link {
+                        link_type: LinkType::Inline,
+                        dest_url: CowStr::from(u),
+                        title,
+                        id,
+                    })]
+                } else {
+                    images.push(ImageMode::Dropped);
+                    vec![]
+                }
+            }
+            Event::End(TagEnd::Image) => match images.pop() {
+                Some(ImageMode::Inline) => {
+                    vec![Event::End(TagEnd::Image), Event::End(TagEnd::Link)]
+                }
+                Some(ImageMode::Link) => vec![Event::End(TagEnd::Link)],
+                Some(ImageMode::Dropped) | None => vec![],
+            },
+            other => vec![other],
         }
-        other => Some(other),
     });
     let mut out = String::with_capacity(source.len() * 3 / 2);
     html::push_html(&mut out, events);
@@ -220,11 +271,13 @@ mod tests {
 
     fn r(src: &str) -> String {
         let f = |p: &str| format!("/p/x/latest/source/{p}");
+        let raw = |p: &str| format!("/p/x/latest/raw/{p}");
         render(
             src,
             &Links {
                 dir: "docs",
                 to_url: &f,
+                raw_url: &raw,
             },
         )
     }
@@ -278,11 +331,37 @@ mod tests {
     }
 
     #[test]
-    fn images_become_links_and_are_never_loaded() {
-        let h = r("![diagram](img/arch.png) ![remote](https://evil.example/t.gif)");
-        assert!(!h.contains("<img"));
-        assert!(h.contains("href=\"/p/x/latest/source/docs/img/arch.png\""));
-        assert!(h.contains(">diagram</a>"));
+    fn repository_images_are_shown_and_remote_ones_are_links() {
+        let h = r(
+            "![diagram](img/arch.png) ![remote](https://evil.example/t.gif) \
+                   ![bad](javascript:alert(1)) ![notimg](notes.txt)",
+        );
+        // Same repository: shown through the raw route, linked to its page.
+        assert!(
+            h.contains("<a href=\"/p/x/latest/source/docs/img/arch.png\"><img src=\"/p/x/latest/raw/docs/img/arch.png\" alt=\"diagram\""),
+            "{h}"
+        );
+        // Remote: never loaded, only a link.
+        assert!(!h.contains("<img src=\"https"), "{h}");
+        assert!(
+            h.contains("href=\"https://evil.example/t.gif\">remote</a>"),
+            "{h}"
+        );
+        // Unsafe: only the alt text remains.
+        assert!(!h.contains("javascript"), "{h}");
+        assert!(h.contains("bad"), "{h}");
+        // Not an image file: a link to the file, no <img>.
+        assert!(
+            h.contains("href=\"/p/x/latest/source/docs/notes.txt\">notimg</a>"),
+            "{h}"
+        );
+        assert_eq!(h.matches("<img").count(), 1, "{h}");
+    }
+
+    #[test]
+    fn images_cannot_leave_the_repository() {
+        let h = r("![up](../../../etc/passwd.png)");
+        assert!(!h.contains("<img"), "{h}");
     }
 
     #[test]

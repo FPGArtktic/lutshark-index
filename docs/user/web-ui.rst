@@ -302,10 +302,23 @@ are supported.
    The README of the test fixtures, rendered.
 
 Because repositories are untrusted, raw HTML in Markdown is shown as text
-(HTML comments are hidden, as on GitHub), only ``http(s)``, ``mailto`` and
-relative links are kept (relative links open in the source browser of the
-same version), and images are never loaded: they become links to the image
-file. Viewing a README therefore never contacts another server.
+(HTML comments are hidden, as on GitHub), and only ``http(s)``, ``mailto``
+and relative links are kept (relative links open in the source browser of
+the same version). Images of the same repository are shown and link to
+their page; images on other servers are never loaded and become links to
+their address. Viewing a README therefore never contacts another server.
+
+Images
+------
+
+Opening a PNG, JPEG, GIF, WebP, BMP or SVG file shows the picture (on a
+checkerboard, so that transparency is visible); SVG files also have a
+*Source* tab. Pictures are delivered by
+``/p/<project>/<version>/raw/<path>``, which serves images only: the type
+is taken from the file content (an HTML file named ``.png`` is refused),
+and every answer is sandboxed (``Content-Security-Policy: ... sandbox``),
+so a hostile SVG opened directly runs no script. Any other file is
+refused with ``415``.
 
 Coverage
 --------

@@ -76,7 +76,7 @@ verdict, and Markdown/PDF reports for the evaluation technical report.
 | **Syntax colouring** | Verilog/SystemVerilog, VHDL and the Tcl-based Quartus files (SDC, QSF, QIP, `_hw.tcl`). |
 | **Tcl sandbox** | SDC/QSF files are *executed* in an own sandboxed Tcl interpreter (no `tclsh`, no Quartus, allow-listed commands only). The *Evaluated* view shows each line as Quartus sees it: variables substituted, loops unrolled. Constraints become references to the ports of the top-level entity; `create_clock` declares clocks. |
 | **Compare versions** | Any two versions: commits in between (message, author, date), changed files with line counts, and per-file diffs side by side or unified, with colouring and links. |
-| **Markdown** | READMEs and `.md` files rendered like on GitHub, safely: raw HTML shown as text, no remote images, links kept inside the browser. |
+| **Markdown and images** | READMEs and `.md` files rendered like on GitHub, safely: raw HTML shown as text, images of the repository shown, remote images never loaded, links kept inside the browser. Image files open as pictures. |
 | **Coverage** | Per version, every file is `indexed`, `partial`, `skipped` or `failed`, with the reason. |
 | **Secure by default** | No JavaScript, strict CSP; Argon2id passwords, login throttling, roles; HTTPS with TLS 1.3 and post-quantum key exchange (X25519MLKEM768); distroless non-root container with a read-only root file system and no network needs. |
 

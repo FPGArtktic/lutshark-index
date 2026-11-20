@@ -64,7 +64,30 @@ fn repos(tag: &str) -> PathBuf {
         .write_blob(b"create_clock -period 20 [get_ports clk]\n")
         .unwrap()
         .detach();
-    let readme = repo.write_blob(b"demo\n").unwrap().detach();
+    let readme = repo
+        .write_blob(b"demo\n\n![logo](img/logo.png)\n")
+        .unwrap()
+        .detach();
+    let png = repo
+        .write_blob(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
+        .unwrap()
+        .detach();
+    let svg = repo
+        .write_blob(b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>")
+        .unwrap()
+        .detach();
+    let fake = repo
+        .write_blob(b"<html><script>alert(1)</script></html>")
+        .unwrap()
+        .detach();
+    let img = tree(
+        &repo,
+        vec![
+            ("fake.png", K::Blob, fake),
+            ("logo.png", K::Blob, png),
+            ("x.svg", K::Blob, svg),
+        ],
+    );
     let rtl1 = tree(&repo, vec![("top.v", K::Blob, v1)]);
     let rtl2 = tree(&repo, vec![("top.v", K::Blob, v2)]);
     let t1 = tree(
@@ -74,6 +97,7 @@ fn repos(tag: &str) -> PathBuf {
     let t2 = tree(
         &repo,
         vec![
+            ("img", K::Tree, img),
             ("rtl", K::Tree, rtl2),
             ("top.sdc", K::Blob, sdc),
             ("README.md", K::Blob, readme),
@@ -141,7 +165,7 @@ async fn get(app: &Router, uri: &str) -> (StatusCode, axum::http::HeaderMap, Str
     let status = res.status();
     let headers = res.headers().clone();
     let body = res.into_body().collect().await.unwrap().to_bytes();
-    (status, headers, String::from_utf8(body.to_vec()).unwrap())
+    (status, headers, String::from_utf8_lossy(&body).into_owned())
 }
 
 #[tokio::test]
@@ -314,7 +338,7 @@ async fn compare_versions_lists_changes_and_diffs_files() {
     let (app, _) = app("compare", Role::Viewer);
     let (status, _, body) = get(&app, "/p/demo/compare?from=v1.0&to=latest").await;
     assert_eq!(status, StatusCode::OK);
-    assert!(body.contains("2 files changed"), "{body}");
+    assert!(body.contains("5 files changed"), "{body}");
     assert!(body.contains("tile change added"));
     assert!(body.contains("README.md"));
     assert!(body.contains("tile change modified"));
@@ -502,4 +526,67 @@ fn sqlite_index_survives_a_restart_and_is_redone_for_another_build() {
             .any(|r| r.name == "indexer" && r.version != old.version)
     );
     assert!(runs.iter().any(|r| r.name == "tcl"), "{runs:?}");
+}
+
+#[tokio::test]
+async fn images_are_shown_and_nothing_else_is_served_raw() {
+    let (app, _) = app("raw", Role::Viewer);
+    let (status, headers, body) = get(&app, "/p/demo/latest/raw/img/logo.png").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "image/png");
+    assert!(
+        body.starts_with("\u{fffd}PNG"),
+        "bytes are served as they are"
+    );
+    let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+    assert!(
+        csp.contains("sandbox") && csp.contains("default-src 'none'"),
+        "{csp}"
+    );
+
+    // SVG is served, but sandboxed: its script cannot run in our origin.
+    let (status, headers, _) = get(&app, "/p/demo/latest/raw/img/x.svg").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "image/svg+xml");
+    assert!(
+        headers[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .contains("sandbox")
+    );
+
+    // A name is not enough, and other files are never served raw.
+    for path in ["img/fake.png", "rtl/top.v", "README.md"] {
+        let (status, _, _) = get(&app, &format!("/p/demo/latest/raw/{path}")).await;
+        assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE, "{path}");
+    }
+
+    // The file view shows the picture, the README shows it inline.
+    let (_, headers, page) = get(&app, "/p/demo/latest/source/img/logo.png").await;
+    assert!(
+        page.contains("<img src=\"/p/demo/latest/raw/img/logo.png\""),
+        "{page}"
+    );
+    assert!(
+        headers[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .contains("img-src 'self'")
+    );
+    let (_, _, dir) = get(&app, "/p/demo/latest/source/").await;
+    assert!(
+        dir.contains("<img src=\"/p/demo/latest/raw/img/logo.png\" alt=\"logo\""),
+        "{dir}"
+    );
+    // The SVG file view previews it and offers the source.
+    let (_, _, svg) = get(&app, "/p/demo/latest/source/img/x.svg").await;
+    assert!(
+        svg.contains("Preview") && svg.contains("<img src="),
+        "{svg}"
+    );
+    let (_, _, src) = get(&app, "/p/demo/latest/source/img/x.svg?view=source").await;
+    assert!(
+        src.contains("&lt;script&gt;") && !src.contains("<script>"),
+        "{src}"
+    );
 }
