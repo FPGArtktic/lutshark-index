@@ -55,6 +55,12 @@ L:	https://github.com/FPGArtktic/lutshark-index/issues
 S:	Maintained
 F:	crates/lutshark-tcl/
 
+GIT REPOSITORY ACCESS
+M:	Mateusz Okulanis <FPGArtktic@outlook.com>
+L:	https://github.com/FPGArtktic/lutshark-index/issues
+S:	Maintained
+F:	crates/lutshark-git/
+
 INDEX STORE
 M:	Mateusz Okulanis <FPGArtktic@outlook.com>
 L:	https://github.com/FPGArtktic/lutshark-index/issues

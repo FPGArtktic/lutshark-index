@@ -157,7 +157,7 @@ Signed-off-by: Jane Doe <jane@example.org>
 ```
 
 - `<subsystem>` is the crate name without the `lutshark-` prefix
-  (`model`, `hdl-verilog`, `hdl-vhdl`, `tcl`, `store`, `auth`, `web`) or
+  (`model`, `hdl-verilog`, `hdl-vhdl`, `tcl`, `git`, `store`, `auth`, `web`) or
   one of `docs`, `ci`, `build`, `container`. See `MAINTAINERS`. A change
   that must touch two subsystems at once is written `auth, web: ...`.
 - Use `Fixes:` with a 12-character hash for bug fixes.

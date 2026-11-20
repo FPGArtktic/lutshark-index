@@ -56,6 +56,7 @@ Subject line
   ``hdl-verilog``   ``crates/lutshark-hdl-verilog/``
   ``hdl-vhdl``      ``crates/lutshark-hdl-vhdl/``
   ``tcl``           ``crates/lutshark-tcl/``
+  ``git``           ``crates/lutshark-git/``
   ``store``         ``crates/lutshark-store/``
   ``auth``          ``crates/lutshark-auth/``
   ``web``           ``crates/lutshark-web/``, ``config/``

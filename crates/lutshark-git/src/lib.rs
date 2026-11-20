@@ -1,0 +1,761 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+
+//! Read-only access to the git repositories that lutshark-index indexes.
+//!
+//! Repositories are placed as subdirectories of a root directory (bare or
+//! with a work tree); each one is a *project*. A project's *versions* are
+//! `latest` (the commit `HEAD` points to) and every tag, in the spirit of
+//! Bootlin Elixir.
+//!
+//! # Invariants
+//!
+//! * Indexed repositories are hostile input. They are opened with
+//!   [`gix::open::Options::isolated`]: no global or system git
+//!   configuration, no environment, nothing outside the repository. Only
+//!   objects and references are read: no work tree, no checkout, no hooks,
+//!   no external program, no network.
+//! * Every path handed out is a validated [`RepoPath`]; tree entries whose
+//!   names cannot form one are reported, never silently dropped.
+//! * Reads are bounded: file size ([`Limits::max_file_bytes`]), number of
+//!   tree entries ([`Limits::max_entries`]) and tree depth
+//!   ([`Limits::max_depth`]).
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use gix::bstr::ByteSlice as _;
+use lutshark_model::{CommitId, RepoPath};
+use thiserror::Error;
+
+/// Version name that stands for the commit `HEAD` points to.
+pub const LATEST: &str = "latest";
+
+/// Failure to read a repository.
+#[derive(Debug, Error)]
+pub enum GitError {
+    /// The repository cannot be opened.
+    #[error("cannot open repository {path}: {reason}")]
+    Open {
+        /// Repository directory.
+        path: String,
+        /// Error from gix.
+        reason: String,
+    },
+    /// The version (tag or `latest`) does not exist.
+    #[error("unknown version {0:?}")]
+    UnknownVersion(String),
+    /// The path does not exist in that commit.
+    #[error("no such path {0:?}")]
+    NotFound(String),
+    /// The path names a directory where a file was expected, or the other
+    /// way round.
+    #[error("{0:?} is not a {1}")]
+    WrongKind(String, &'static str),
+    /// A file is larger than the configured limit.
+    #[error("{path} is {size} bytes, larger than the limit of {limit} bytes")]
+    TooLarge {
+        /// The file.
+        path: String,
+        /// Its size.
+        size: u64,
+        /// The limit.
+        limit: u64,
+    },
+    /// A limit on the number of entries or the depth was exceeded.
+    #[error("tree too large: {0}")]
+    Limit(String),
+    /// Any other error reported by gix.
+    #[error("git: {0}")]
+    Git(String),
+}
+
+fn git(e: impl std::fmt::Display) -> GitError {
+    GitError::Git(e.to_string())
+}
+
+/// Bounds on what is read from one repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Files larger than this are not read.
+    pub max_file_bytes: u64,
+    /// Maximum number of tree entries visited in one walk.
+    pub max_entries: usize,
+    /// Maximum directory depth.
+    pub max_depth: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_file_bytes: 4 << 20,
+            max_entries: 200_000,
+            max_depth: 64,
+        }
+    }
+}
+
+/// A repository found below the root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Project {
+    /// Name used in URLs: the directory name without a `.git` suffix.
+    pub name: String,
+    /// Repository directory.
+    pub path: PathBuf,
+}
+
+/// Result of scanning the root directory.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Discovery {
+    /// Repositories found, sorted by name.
+    pub projects: Vec<Project>,
+    /// Directories that were not taken, with the reason.
+    pub skipped: Vec<(PathBuf, String)>,
+}
+
+/// Whether `name` may be used as a project name (and thus in URLs).
+#[must_use]
+pub fn is_valid_project_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 100
+        && !name.starts_with('.')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+fn looks_like_repo(dir: &Path) -> bool {
+    dir.join(".git").exists() || (dir.join("HEAD").is_file() && dir.join("objects").is_dir())
+}
+
+/// Lists the repositories in the immediate subdirectories of `root`.
+///
+/// Hidden entries are ignored. Other directories that are not git
+/// repositories or have names unusable in URLs are reported in
+/// [`Discovery::skipped`].
+///
+/// # Errors
+///
+/// [`GitError::Open`] if `root` cannot be read.
+pub fn discover(root: &Path) -> Result<Discovery, GitError> {
+    let rd = std::fs::read_dir(root).map_err(|e| GitError::Open {
+        path: root.display().to_string(),
+        reason: e.to_string(),
+    })?;
+    let mut out = Discovery::default();
+    let mut seen = BTreeMap::new();
+    for entry in rd.flatten() {
+        let path = entry.path();
+        let file_name = entry.file_name().to_string_lossy().into_owned();
+        if file_name.starts_with('.') || !path.is_dir() {
+            continue;
+        }
+        if !looks_like_repo(&path) {
+            out.skipped.push((path, "not a git repository".to_owned()));
+            continue;
+        }
+        let name = file_name
+            .strip_suffix(".git")
+            .unwrap_or(&file_name)
+            .to_owned();
+        if !is_valid_project_name(&name) {
+            out.skipped.push((
+                path,
+                "name must consist of letters, digits, '-', '_' and '.'".to_owned(),
+            ));
+            continue;
+        }
+        if let Some(other) = seen.insert(name.clone(), path.clone()) {
+            out.skipped.push((
+                path,
+                format!("project name {name:?} already used by {}", other.display()),
+            ));
+            continue;
+        }
+        out.projects.push(Project { name, path });
+    }
+    out.projects.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
+}
+
+/// What a version name points to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VersionKind {
+    /// The commit `HEAD` points to, with the branch name if `HEAD` is a
+    /// symbolic reference.
+    Latest {
+        /// Branch name, for example `main`.
+        branch: Option<String>,
+    },
+    /// A tag (lightweight or annotated), peeled to its commit.
+    Tag,
+}
+
+/// A browsable version of a project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Version {
+    /// `latest` or the tag name.
+    pub name: String,
+    /// The commit.
+    pub commit: CommitId,
+    /// Committer time of the commit, seconds since the Unix epoch.
+    pub time: i64,
+    /// What the name refers to.
+    pub kind: VersionKind,
+}
+
+/// Kind of a directory entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EntryKind {
+    /// A subdirectory.
+    Dir,
+    /// A regular or executable file.
+    File,
+    /// A symbolic link (its target is not followed).
+    Symlink,
+    /// A git submodule (its content is not part of this repository).
+    Submodule,
+}
+
+/// One entry of a directory listing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirEntry {
+    /// File name.
+    pub name: String,
+    /// Kind of entry.
+    pub kind: EntryKind,
+    /// Size in bytes for files.
+    pub size: Option<u64>,
+}
+
+/// A file of a full tree walk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WalkedFile {
+    /// Path of the file.
+    pub path: RepoPath,
+    /// Content, or why it was not read.
+    pub content: Result<Vec<u8>, String>,
+}
+
+/// Result of walking a whole tree.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Walk {
+    /// Regular files, sorted by path.
+    pub files: Vec<WalkedFile>,
+    /// Entries that are not regular files or whose names do not form a
+    /// valid path, with the reason. Nothing is dropped silently.
+    pub skipped: Vec<(String, String)>,
+}
+
+/// An opened repository. Cheap to share between threads.
+#[derive(Clone)]
+pub struct GitRepo {
+    repo: gix::ThreadSafeRepository,
+    limits: Limits,
+}
+
+impl std::fmt::Debug for GitRepo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitRepo")
+            .field("path", &self.repo.path())
+            .finish_non_exhaustive()
+    }
+}
+
+fn commit_id(id: gix::ObjectId) -> Result<CommitId, GitError> {
+    CommitId::new(id.to_string()).map_err(git)
+}
+
+fn object_id(c: &CommitId) -> Result<gix::ObjectId, GitError> {
+    gix::ObjectId::from_hex(c.as_str().as_bytes()).map_err(git)
+}
+
+impl GitRepo {
+    /// Opens the repository at `path` in isolated mode.
+    ///
+    /// # Errors
+    ///
+    /// [`GitError::Open`] if it is not a readable git repository.
+    pub fn open(path: &Path, limits: Limits) -> Result<Self, GitError> {
+        let repo =
+            gix::open_opts(path, gix::open::Options::isolated()).map_err(|e| GitError::Open {
+                path: path.display().to_string(),
+                reason: e.to_string(),
+            })?;
+        Ok(Self {
+            repo: repo.into_sync(),
+            limits,
+        })
+    }
+
+    /// `latest` first (if `HEAD` resolves), then tags from newest to
+    /// oldest commit, ties broken by name.
+    ///
+    /// Tags that cannot be peeled to a commit are left out (tags of trees
+    /// or blobs have no source tree to browse).
+    ///
+    /// # Errors
+    ///
+    /// [`GitError::Git`] if the references cannot be read.
+    pub fn versions(&self) -> Result<Vec<Version>, GitError> {
+        let repo = self.repo.to_thread_local();
+        let mut out = Vec::new();
+        if let Ok(head) = repo.head_commit() {
+            let branch = repo
+                .head_name()
+                .ok()
+                .flatten()
+                .map(|n| n.shorten().to_str_lossy().into_owned());
+            out.push(Version {
+                name: LATEST.to_owned(),
+                commit: commit_id(head.id)?,
+                time: head.time().map_or(0, |t| t.seconds),
+                kind: VersionKind::Latest { branch },
+            });
+        }
+        let platform = repo.references().map_err(git)?;
+        let mut tags = Vec::new();
+        for r in platform.tags().map_err(git)? {
+            let Ok(mut r) = r else { continue };
+            let name = r.name().shorten().to_str_lossy().into_owned();
+            if name == LATEST || name.chars().any(char::is_control) {
+                continue;
+            }
+            let Ok(commit) = r.peel_to_commit() else {
+                continue;
+            };
+            tags.push(Version {
+                name,
+                commit: commit_id(commit.id)?,
+                time: commit.time().map_or(0, |t| t.seconds),
+                kind: VersionKind::Tag,
+            });
+        }
+        tags.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| b.name.cmp(&a.name)));
+        out.extend(tags);
+        Ok(out)
+    }
+
+    /// Resolves a version name to its commit.
+    ///
+    /// # Errors
+    ///
+    /// [`GitError::UnknownVersion`] if there is no such version.
+    pub fn resolve(&self, version: &str) -> Result<Version, GitError> {
+        self.versions()?
+            .into_iter()
+            .find(|v| v.name == version)
+            .ok_or_else(|| GitError::UnknownVersion(version.to_owned()))
+    }
+
+    fn tree_at<'r>(
+        repo: &'r gix::Repository,
+        commit: &CommitId,
+        dir: Option<&RepoPath>,
+    ) -> Result<gix::Tree<'r>, GitError> {
+        let root = repo
+            .find_commit(object_id(commit)?)
+            .map_err(git)?
+            .tree()
+            .map_err(git)?;
+        let Some(dir) = dir else { return Ok(root) };
+        let entry = root
+            .lookup_entry_by_path(dir.as_str())
+            .map_err(git)?
+            .ok_or_else(|| GitError::NotFound(dir.to_string()))?;
+        if !entry.mode().is_tree() {
+            return Err(GitError::WrongKind(dir.to_string(), "directory"));
+        }
+        repo.find_tree(entry.object_id()).map_err(git)
+    }
+
+    /// Lists a directory (`None` for the root): directories first, then by
+    /// name.
+    ///
+    /// # Errors
+    ///
+    /// [`GitError::NotFound`] or [`GitError::WrongKind`] if `dir` is not a
+    /// directory of `commit`.
+    pub fn list_dir(
+        &self,
+        commit: &CommitId,
+        dir: Option<&RepoPath>,
+    ) -> Result<Vec<DirEntry>, GitError> {
+        let repo = self.repo.to_thread_local();
+        let tree = Self::tree_at(&repo, commit, dir)?;
+        let mut out = Vec::new();
+        for e in tree.iter() {
+            let e = e.map_err(git)?;
+            let mode = e.mode();
+            let name = e.filename().to_str_lossy().into_owned();
+            let (kind, size) = if mode.is_tree() {
+                (EntryKind::Dir, None)
+            } else if mode.is_commit() {
+                (EntryKind::Submodule, None)
+            } else if mode.is_link() {
+                (EntryKind::Symlink, None)
+            } else {
+                let size = repo.find_header(e.object_id()).map(|h| h.size()).ok();
+                (EntryKind::File, size)
+            };
+            out.push(DirEntry { name, kind, size });
+            if out.len() > self.limits.max_entries {
+                return Err(GitError::Limit("directory has too many entries".to_owned()));
+            }
+        }
+        out.sort_by(|a, b| {
+            (a.kind != EntryKind::Dir)
+                .cmp(&(b.kind != EntryKind::Dir))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        Ok(out)
+    }
+
+    /// Whether `path` is a directory in `commit`.
+    ///
+    /// # Errors
+    ///
+    /// [`GitError::NotFound`] if the path does not exist.
+    pub fn is_dir(&self, commit: &CommitId, path: &RepoPath) -> Result<bool, GitError> {
+        let repo = self.repo.to_thread_local();
+        let root = Self::tree_at(&repo, commit, None)?;
+        let entry = root
+            .lookup_entry_by_path(path.as_str())
+            .map_err(git)?
+            .ok_or_else(|| GitError::NotFound(path.to_string()))?;
+        Ok(entry.mode().is_tree())
+    }
+
+    /// Reads a file.
+    ///
+    /// # Errors
+    ///
+    /// [`GitError::NotFound`], [`GitError::WrongKind`] (directory, link or
+    /// submodule) or [`GitError::TooLarge`].
+    pub fn read_file(&self, commit: &CommitId, path: &RepoPath) -> Result<Vec<u8>, GitError> {
+        let repo = self.repo.to_thread_local();
+        let root = Self::tree_at(&repo, commit, None)?;
+        let entry = root
+            .lookup_entry_by_path(path.as_str())
+            .map_err(git)?
+            .ok_or_else(|| GitError::NotFound(path.to_string()))?;
+        let mode = entry.mode();
+        if !mode.is_blob() || mode.is_link() {
+            return Err(GitError::WrongKind(path.to_string(), "file"));
+        }
+        self.read_blob(&repo, entry.object_id(), path.as_str())
+    }
+
+    fn read_blob(
+        &self,
+        repo: &gix::Repository,
+        id: gix::ObjectId,
+        path: &str,
+    ) -> Result<Vec<u8>, GitError> {
+        let size = repo.find_header(id).map_err(git)?.size();
+        if size > self.limits.max_file_bytes {
+            return Err(GitError::TooLarge {
+                path: path.to_owned(),
+                size,
+                limit: self.limits.max_file_bytes,
+            });
+        }
+        Ok(repo.find_blob(id).map_err(git)?.take_data())
+    }
+
+    /// Walks the whole tree of `commit` and reads every regular file for
+    /// which `want` returns true. Files that are not wanted are not read
+    /// and not listed.
+    ///
+    /// # Errors
+    ///
+    /// [`GitError::Limit`] if the tree has too many entries or is too deep,
+    /// [`GitError::Git`] if objects cannot be read.
+    pub fn walk(
+        &self,
+        commit: &CommitId,
+        mut want: impl FnMut(&RepoPath) -> bool,
+    ) -> Result<Walk, GitError> {
+        let repo = self.repo.to_thread_local();
+        let root = Self::tree_at(&repo, commit, None)?;
+        let mut out = Walk::default();
+        let mut visited = 0usize;
+        let mut stack = vec![(root.id, String::new(), 0usize)];
+        while let Some((tree_id, prefix, depth)) = stack.pop() {
+            if depth > self.limits.max_depth {
+                return Err(GitError::Limit(format!(
+                    "deeper than {} levels",
+                    self.limits.max_depth
+                )));
+            }
+            let tree = repo.find_tree(tree_id).map_err(git)?;
+            for e in tree.iter() {
+                let e = e.map_err(git)?;
+                visited += 1;
+                if visited > self.limits.max_entries {
+                    return Err(GitError::Limit(format!(
+                        "more than {} entries",
+                        self.limits.max_entries
+                    )));
+                }
+                let name = e.filename().to_str_lossy().into_owned();
+                let full = if prefix.is_empty() {
+                    name
+                } else {
+                    format!("{prefix}/{name}")
+                };
+                let mode = e.mode();
+                if mode.is_tree() {
+                    stack.push((e.object_id(), full, depth + 1));
+                    continue;
+                }
+                let Ok(path) = RepoPath::new(full.clone()) else {
+                    out.skipped
+                        .push((full, "path is not a valid repository path".to_owned()));
+                    continue;
+                };
+                if !want(&path) {
+                    continue;
+                }
+                if mode.is_commit() {
+                    out.skipped
+                        .push((full, "submodule (not part of this repository)".to_owned()));
+                } else if mode.is_link() {
+                    out.skipped
+                        .push((full, "symbolic link (not followed)".to_owned()));
+                } else {
+                    let content = self
+                        .read_blob(&repo, e.object_id(), &full)
+                        .map_err(|e| e.to_string());
+                    out.files.push(WalkedFile { path, content });
+                }
+            }
+        }
+        out.files.sort_by(|a, b| a.path.cmp(&b.path));
+        out.skipped.sort();
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gix::objs::tree::{Entry, EntryKind as K};
+
+    struct Fixture {
+        dir: PathBuf,
+        first: CommitId,
+        second: CommitId,
+    }
+
+    fn sig(time: &'static str) -> gix::actor::SignatureRef<'static> {
+        gix::actor::SignatureRef {
+            name: "Test".into(),
+            email: "test@example.org".into(),
+            time,
+        }
+    }
+
+    fn tree(repo: &gix::Repository, entries: Vec<(&str, K, gix::ObjectId)>) -> gix::ObjectId {
+        let mut entries: Vec<Entry> = entries
+            .into_iter()
+            .map(|(n, k, oid)| Entry {
+                mode: k.into(),
+                filename: n.into(),
+                oid,
+            })
+            .collect();
+        entries.sort();
+        repo.write_object(gix::objs::Tree { entries })
+            .unwrap()
+            .detach()
+    }
+
+    /// Bare repository with two commits on main, tag v1.0 on the first,
+    /// annotated-free tag v2.0 on the second.
+    fn fixture(tag: &str) -> Fixture {
+        let dir = std::env::temp_dir().join(format!("lutshark-git-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let repo = gix::init_bare(dir.join("demo.git")).unwrap();
+        let top = repo
+            .write_blob(b"module top; endmodule\n")
+            .unwrap()
+            .detach();
+        let sdc = repo
+            .write_blob(b"create_clock -period 10 [get_ports clk]\n")
+            .unwrap()
+            .detach();
+        let big = repo.write_blob(vec![b'x'; 2048]).unwrap().detach();
+        let rtl = tree(&repo, vec![("top.v", K::Blob, top)]);
+        let t1 = tree(
+            &repo,
+            vec![("rtl", K::Tree, rtl), ("top.sdc", K::Blob, sdc)],
+        );
+        let c1 = repo
+            .commit_as(
+                sig("1000 +0000"),
+                sig("1000 +0000"),
+                "refs/heads/main",
+                "first",
+                t1,
+                Vec::<gix::ObjectId>::new(),
+            )
+            .unwrap()
+            .detach();
+        let t2 = tree(
+            &repo,
+            vec![
+                ("rtl", K::Tree, rtl),
+                ("top.sdc", K::Blob, sdc),
+                ("big.bin", K::Blob, big),
+                ("link", K::Link, top),
+            ],
+        );
+        let c2 = repo
+            .commit_as(
+                sig("2000 +0000"),
+                sig("2000 +0000"),
+                "refs/heads/main",
+                "second",
+                t2,
+                vec![c1],
+            )
+            .unwrap()
+            .detach();
+        repo.tag_reference(
+            "v1.0",
+            c1,
+            gix::refs::transaction::PreviousValue::MustNotExist,
+        )
+        .unwrap();
+        repo.tag_reference(
+            "v2.0",
+            c2,
+            gix::refs::transaction::PreviousValue::MustNotExist,
+        )
+        .unwrap();
+        Fixture {
+            dir,
+            first: CommitId::new(c1.to_string()).unwrap(),
+            second: CommitId::new(c2.to_string()).unwrap(),
+        }
+    }
+
+    fn p(s: &str) -> RepoPath {
+        RepoPath::new(s).unwrap()
+    }
+
+    #[test]
+    fn discovers_bare_repos_and_reports_others() {
+        let f = fixture("discover");
+        std::fs::create_dir_all(f.dir.join("not-a-repo")).unwrap();
+        std::fs::create_dir_all(f.dir.join(".hidden")).unwrap();
+        let d = discover(&f.dir).unwrap();
+        assert_eq!(d.projects.len(), 1);
+        assert_eq!(d.projects[0].name, "demo");
+        assert_eq!(d.skipped.len(), 1);
+        assert!(d.skipped[0].1.contains("not a git repository"));
+    }
+
+    #[test]
+    fn versions_are_latest_then_tags_newest_first() {
+        let f = fixture("versions");
+        let r = GitRepo::open(&f.dir.join("demo.git"), Limits::default()).unwrap();
+        let v = r.versions().unwrap();
+        let names: Vec<_> = v.iter().map(|v| v.name.as_str()).collect();
+        assert_eq!(names, ["latest", "v2.0", "v1.0"]);
+        assert_eq!(v[0].commit, f.second);
+        assert!(matches!(&v[0].kind, VersionKind::Latest { branch: Some(b) } if b == "main"));
+        assert_eq!(r.resolve("v1.0").unwrap().commit, f.first);
+        assert!(matches!(r.resolve("v9"), Err(GitError::UnknownVersion(_))));
+    }
+
+    #[test]
+    fn lists_directories_and_reads_files() {
+        let f = fixture("browse");
+        let r = GitRepo::open(
+            &f.dir.join("demo.git"),
+            Limits {
+                max_file_bytes: 1024,
+                ..Limits::default()
+            },
+        )
+        .unwrap();
+        let root = r.list_dir(&f.second, None).unwrap();
+        let names: Vec<_> = root.iter().map(|e| (e.name.as_str(), e.kind)).collect();
+        assert_eq!(
+            names,
+            [
+                ("rtl", EntryKind::Dir),
+                ("big.bin", EntryKind::File),
+                ("link", EntryKind::Symlink),
+                ("top.sdc", EntryKind::File)
+            ]
+        );
+        assert_eq!(
+            r.read_file(&f.first, &p("rtl/top.v")).unwrap(),
+            b"module top; endmodule\n"
+        );
+        assert!(r.is_dir(&f.first, &p("rtl")).unwrap());
+        assert!(matches!(
+            r.read_file(&f.first, &p("rtl")),
+            Err(GitError::WrongKind(..))
+        ));
+        assert!(matches!(
+            r.read_file(&f.first, &p("nope.v")),
+            Err(GitError::NotFound(_))
+        ));
+        assert!(matches!(
+            r.read_file(&f.second, &p("big.bin")),
+            Err(GitError::TooLarge { .. })
+        ));
+        assert!(matches!(
+            r.read_file(&f.second, &p("link")),
+            Err(GitError::WrongKind(..))
+        ));
+    }
+
+    #[test]
+    fn walk_reads_wanted_files_and_reports_the_rest() {
+        let f = fixture("walk");
+        let r = GitRepo::open(
+            &f.dir.join("demo.git"),
+            Limits {
+                max_file_bytes: 1024,
+                ..Limits::default()
+            },
+        )
+        .unwrap();
+        let w = r.walk(&f.second, |_| true).unwrap();
+        let files: Vec<_> = w
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f.content.is_ok()))
+            .collect();
+        assert_eq!(
+            files,
+            [("big.bin", false), ("rtl/top.v", true), ("top.sdc", true)]
+        );
+        assert_eq!(
+            w.skipped,
+            [("link".to_owned(), "symbolic link (not followed)".to_owned())]
+        );
+        let only_v = r
+            .walk(&f.second, |p| {
+                Path::new(p.as_str()).extension().is_some_and(|e| e == "v")
+            })
+            .unwrap();
+        assert_eq!(only_v.files.len(), 1);
+    }
+
+    #[test]
+    fn project_names_are_url_safe() {
+        for ok in ["neorv32", "my-proj_1.2"] {
+            assert!(is_valid_project_name(ok));
+        }
+        for bad in ["", ".hidden", "a b", "a/b", "ą", "x%2F"] {
+            assert!(!is_valid_project_name(bad), "{bad}");
+        }
+    }
+}

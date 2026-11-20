@@ -11,6 +11,7 @@ members = [
   "crates/lutshark-store",
   "crates/lutshark-auth",
   "crates/lutshark-web",
+  "crates/lutshark-git",
 ]
 
 [workspace.package]
@@ -36,6 +37,8 @@ argon2 = { version = "0.5", features = ["std"] }
 axum = "0.8"
 axum-server = { version = "0.9", features = ["tls-rustls-no-provider"] }
 clap = { version = "4", features = ["derive"] }
+# Read-only git access in process (no external git, no network features).
+gix = { version = "0.90", default-features = false, features = ["sha1"] }
 http-body-util = "0.1"
 rcgen = { version = "0.13", default-features = false, features = ["aws_lc_rs", "pem"] }
 # TLS: aws-lc-rs is the only crypto provider (hybrid post-quantum key
