@@ -3,9 +3,8 @@
 #
 # Quartus settings for the "hps_soc" fixture (Terasic DE10-Nano,
 # Cyclone V SoC 5CSEBA6U23I7). fpga_sub.qsys is reached through nesting
-# in soc_system.qsys. HPS DDR3 pins are dedicated (their locations come
-# from the generated HPS SDRAM pin-assignment script), so only I/O
-# standards and terminations are set here.
+# in soc_system.qsys. HPS DDR3 pins are dedicated (fixed locations), so
+# only I/O standards, terminations and drive settings are set for them.
 
 set_global_assignment -name FAMILY "Cyclone V"
 set_global_assignment -name DEVICE 5CSEBA6U23I7
@@ -40,6 +39,8 @@ set_location_assignment PIN_AE26 -to LED[5]
 set_location_assignment PIN_Y16 -to LED[6]
 set_location_assignment PIN_AA23 -to LED[7]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to LED[*]
+set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to LED[*]
+set_instance_assignment -name SLEW_RATE 1 -to LED[*]
 
 # ------------------------------------------------- HPS dedicated I/O
 set_location_assignment PIN_A22 -to HPS_UART_RX
@@ -55,62 +56,198 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HPS_UART_TX
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HPS_SD_CLK
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HPS_SD_CMD
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HPS_SD_DATA[*]
+# Drive strength and slew rate for the HPS outputs and bidirectional pins
+set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to HPS_UART_TX
+set_instance_assignment -name SLEW_RATE 1 -to HPS_UART_TX
+set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to HPS_SD_CLK
+set_instance_assignment -name SLEW_RATE 1 -to HPS_SD_CLK
+set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to HPS_SD_CMD
+set_instance_assignment -name SLEW_RATE 1 -to HPS_SD_CMD
+set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to HPS_SD_DATA[*]
+set_instance_assignment -name SLEW_RATE 1 -to HPS_SD_DATA[*]
 
 # ------------------------------------------------------- HPS DDR3 SDRAM
-# Address/command: SSTL-15 class I, series termination
-set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_ADDR[*]
-set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_BA[*]
-set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_CKE
-set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_CS_N
-set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_RAS_N
-set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_CAS_N
-set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_WE_N
-set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_ODT
-set_instance_assignment -name IO_STANDARD "SSTL-15" -to HPS_DDR3_RESET_N
-set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITHOUT CALIBRATION" -to HPS_DDR3_ADDR[*]
-set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITHOUT CALIBRATION" -to HPS_DDR3_BA[*]
+# The HPS DDR3 pins are dedicated to the hard memory controller; the
+# locations below are the only legal ones (DE10-Nano pin-out) and are
+# given explicitly so that every top-level pin has a location.
+# The I/O assignments after them mirror what the HPS SDRAM pin-assignment
+# script generated with the hps_0 core (hps_sdram_p0) would apply for
+# SSTL-15 DDR3. Without them the fitter rejects the hard PHY, whose
+# buffers have dynamic/calibrated OCT control connected.
 
-# Clock: differential SSTL-15
+# Locations: address/command
+set_location_assignment PIN_C28 -to HPS_DDR3_ADDR[0]
+set_location_assignment PIN_B28 -to HPS_DDR3_ADDR[1]
+set_location_assignment PIN_E26 -to HPS_DDR3_ADDR[2]
+set_location_assignment PIN_D26 -to HPS_DDR3_ADDR[3]
+set_location_assignment PIN_J21 -to HPS_DDR3_ADDR[4]
+set_location_assignment PIN_J20 -to HPS_DDR3_ADDR[5]
+set_location_assignment PIN_C26 -to HPS_DDR3_ADDR[6]
+set_location_assignment PIN_B26 -to HPS_DDR3_ADDR[7]
+set_location_assignment PIN_F26 -to HPS_DDR3_ADDR[8]
+set_location_assignment PIN_F25 -to HPS_DDR3_ADDR[9]
+set_location_assignment PIN_A24 -to HPS_DDR3_ADDR[10]
+set_location_assignment PIN_B24 -to HPS_DDR3_ADDR[11]
+set_location_assignment PIN_D24 -to HPS_DDR3_ADDR[12]
+set_location_assignment PIN_C24 -to HPS_DDR3_ADDR[13]
+set_location_assignment PIN_G23 -to HPS_DDR3_ADDR[14]
+set_location_assignment PIN_A27 -to HPS_DDR3_BA[0]
+set_location_assignment PIN_H25 -to HPS_DDR3_BA[1]
+set_location_assignment PIN_G25 -to HPS_DDR3_BA[2]
+set_location_assignment PIN_A26 -to HPS_DDR3_CAS_N
+set_location_assignment PIN_L28 -to HPS_DDR3_CKE
+set_location_assignment PIN_L21 -to HPS_DDR3_CS_N
+set_location_assignment PIN_D28 -to HPS_DDR3_ODT
+set_location_assignment PIN_A25 -to HPS_DDR3_RAS_N
+set_location_assignment PIN_V28 -to HPS_DDR3_RESET_N
+set_location_assignment PIN_E25 -to HPS_DDR3_WE_N
+# Locations: clock
+set_location_assignment PIN_N20 -to HPS_DDR3_CK_N
+set_location_assignment PIN_N21 -to HPS_DDR3_CK_P
+# Locations: strobes and data mask
+set_location_assignment PIN_G28 -to HPS_DDR3_DM[0]
+set_location_assignment PIN_P28 -to HPS_DDR3_DM[1]
+set_location_assignment PIN_W28 -to HPS_DDR3_DM[2]
+set_location_assignment PIN_AB28 -to HPS_DDR3_DM[3]
+set_location_assignment PIN_R16 -to HPS_DDR3_DQS_N[0]
+set_location_assignment PIN_R18 -to HPS_DDR3_DQS_N[1]
+set_location_assignment PIN_T18 -to HPS_DDR3_DQS_N[2]
+set_location_assignment PIN_T20 -to HPS_DDR3_DQS_N[3]
+set_location_assignment PIN_R17 -to HPS_DDR3_DQS_P[0]
+set_location_assignment PIN_R19 -to HPS_DDR3_DQS_P[1]
+set_location_assignment PIN_T19 -to HPS_DDR3_DQS_P[2]
+set_location_assignment PIN_U19 -to HPS_DDR3_DQS_P[3]
+# Locations: data
+set_location_assignment PIN_J25 -to HPS_DDR3_DQ[0]
+set_location_assignment PIN_J24 -to HPS_DDR3_DQ[1]
+set_location_assignment PIN_E28 -to HPS_DDR3_DQ[2]
+set_location_assignment PIN_D27 -to HPS_DDR3_DQ[3]
+set_location_assignment PIN_J26 -to HPS_DDR3_DQ[4]
+set_location_assignment PIN_K26 -to HPS_DDR3_DQ[5]
+set_location_assignment PIN_G27 -to HPS_DDR3_DQ[6]
+set_location_assignment PIN_F28 -to HPS_DDR3_DQ[7]
+set_location_assignment PIN_K25 -to HPS_DDR3_DQ[8]
+set_location_assignment PIN_L25 -to HPS_DDR3_DQ[9]
+set_location_assignment PIN_J27 -to HPS_DDR3_DQ[10]
+set_location_assignment PIN_J28 -to HPS_DDR3_DQ[11]
+set_location_assignment PIN_M27 -to HPS_DDR3_DQ[12]
+set_location_assignment PIN_M26 -to HPS_DDR3_DQ[13]
+set_location_assignment PIN_M28 -to HPS_DDR3_DQ[14]
+set_location_assignment PIN_N28 -to HPS_DDR3_DQ[15]
+set_location_assignment PIN_N24 -to HPS_DDR3_DQ[16]
+set_location_assignment PIN_N25 -to HPS_DDR3_DQ[17]
+set_location_assignment PIN_T28 -to HPS_DDR3_DQ[18]
+set_location_assignment PIN_U28 -to HPS_DDR3_DQ[19]
+set_location_assignment PIN_N26 -to HPS_DDR3_DQ[20]
+set_location_assignment PIN_N27 -to HPS_DDR3_DQ[21]
+set_location_assignment PIN_R27 -to HPS_DDR3_DQ[22]
+set_location_assignment PIN_V27 -to HPS_DDR3_DQ[23]
+set_location_assignment PIN_R26 -to HPS_DDR3_DQ[24]
+set_location_assignment PIN_R25 -to HPS_DDR3_DQ[25]
+set_location_assignment PIN_AA28 -to HPS_DDR3_DQ[26]
+set_location_assignment PIN_W26 -to HPS_DDR3_DQ[27]
+set_location_assignment PIN_R24 -to HPS_DDR3_DQ[28]
+set_location_assignment PIN_T24 -to HPS_DDR3_DQ[29]
+set_location_assignment PIN_Y27 -to HPS_DDR3_DQ[30]
+set_location_assignment PIN_AA27 -to HPS_DDR3_DQ[31]
+# Locations: oct calibration resistor
+set_location_assignment PIN_D25 -to HPS_DDR3_RZQ
+
+# Address/command: SSTL-15 class I, maximum drive strength, fast slew
+set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_ADDR[*]
+set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to HPS_DDR3_ADDR[*]
+set_instance_assignment -name SLEW_RATE 1 -to HPS_DDR3_ADDR[*]
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_ADDR[*]
+set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_BA[*]
+set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to HPS_DDR3_BA[*]
+set_instance_assignment -name SLEW_RATE 1 -to HPS_DDR3_BA[*]
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_BA[*]
+set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_CKE
+set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to HPS_DDR3_CKE
+set_instance_assignment -name SLEW_RATE 1 -to HPS_DDR3_CKE
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_CKE
+set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_CS_N
+set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to HPS_DDR3_CS_N
+set_instance_assignment -name SLEW_RATE 1 -to HPS_DDR3_CS_N
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_CS_N
+set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_RAS_N
+set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to HPS_DDR3_RAS_N
+set_instance_assignment -name SLEW_RATE 1 -to HPS_DDR3_RAS_N
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_RAS_N
+set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_CAS_N
+set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to HPS_DDR3_CAS_N
+set_instance_assignment -name SLEW_RATE 1 -to HPS_DDR3_CAS_N
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_CAS_N
+set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_WE_N
+set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to HPS_DDR3_WE_N
+set_instance_assignment -name SLEW_RATE 1 -to HPS_DDR3_WE_N
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_WE_N
+set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_ODT
+set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to HPS_DDR3_ODT
+set_instance_assignment -name SLEW_RATE 1 -to HPS_DDR3_ODT
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_ODT
+set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_RESET_N
+set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to HPS_DDR3_RESET_N
+set_instance_assignment -name SLEW_RATE 1 -to HPS_DDR3_RESET_N
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_RESET_N
+
+# Clock: differential SSTL-15, uncalibrated series OCT, extra D5 delay
 set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_CK_P
 set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITHOUT CALIBRATION" -to HPS_DDR3_CK_P
+set_instance_assignment -name D5_DELAY 2 -to HPS_DDR3_CK_P
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_CK_P
 set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_CK_N
 set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITHOUT CALIBRATION" -to HPS_DDR3_CK_N
+set_instance_assignment -name D5_DELAY 2 -to HPS_DDR3_CK_N
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_CK_N
 
-# Data strobes and data mask, per byte lane
-set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_
-set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_
-set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_
-set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_
-set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_
-set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_
+# Data strobes and data mask, per byte lane: calibrated OCT
+set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_DQS_P[0]
+set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQS_P[0]
+set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQS_P[0]
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_DQS_P[0]
+set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_DQS_N[0]
+set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQS_N[0]
+set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQS_N[0]
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_DQS_N[0]
 set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_DM[0]
 set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_DM[0]
-set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_D
-set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_D
-set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_D
-set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_D
-set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_D
-set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_D
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_DM[0]
+set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_DQS_P[1]
+set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQS_P[1]
+set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQS_P[1]
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_DQS_P[1]
+set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_DQS_N[1]
+set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQS_N[1]
+set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQS_N[1]
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_DQS_N[1]
 set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_DM[1]
 set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_DM[1]
-set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_Q
-set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_Q
-set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_Q
-set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_Q
-set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_Q
-set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_Q
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_DM[1]
+set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_DQS_P[2]
+set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQS_P[2]
+set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQS_P[2]
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_DQS_P[2]
+set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_DQS_N[2]
+set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQS_N[2]
+set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQS_N[2]
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_DQS_N[2]
 set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_DM[2]
 set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_DM[2]
-set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_S
-set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_S
-set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_S
-set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_S
-set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_S
-set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_S
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_DM[2]
+set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_DQS_P[3]
+set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQS_P[3]
+set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQS_P[3]
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_DQS_P[3]
+set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.5-V SSTL CLASS I" -to HPS_DDR3_DQS_N[3]
+set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQS_N[3]
+set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQS_N[3]
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_DQS_N[3]
 set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_DM[3]
 set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_DM[3]
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_DM[3]
 
-# Data: one line per bit, as board vendor files do
+# Data: one line per bit, as board vendor files do; calibrated OCT
 set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_DQ[0]
 set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQ[0]
 set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQ[0]
@@ -207,6 +344,14 @@ set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION
 set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_DQ[31]
 set_instance_assignment -name INPUT_TERMINATION "PARALLEL 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQ[31]
 set_instance_assignment -name OUTPUT_TERMINATION "SERIES 50 OHM WITH CALIBRATION" -to HPS_DDR3_DQ[31]
+set_instance_assignment -name PACKAGE_SKEW_COMPENSATION OFF -to HPS_DDR3_DQ[*]
 
 # OCT calibration resistor input
-set_instance_assignment -name IO_STANDARD "SSTL-15" -to HPS_DDR3_RZQ
+set_instance_assignment -name IO_STANDARD "SSTL-15 CLASS I" -to HPS_DDR3_RZQ
+
+# Core-level settings the same script applies to the memory interface
+set_instance_assignment -name ENABLE_BENEFICIAL_SKEW_OPTIMIZATION_FOR_NON_GLOBAL_CLOCKS ON -to u_soc_system|hps_0|hps_io|border|hps_sdram_inst
+set_global_assignment -name USE_DLL_FREQUENCY_FOR_DQS_DELAY_CHAIN ON
+set_global_assignment -name UNIPHY_SEQUENCER_DQS_CONFIG_ENABLE ON
+set_global_assignment -name OPTIMIZE_MULTI_CORNER_TIMING ON
+set_global_assignment -name ECO_REGENERATE_REPORT ON

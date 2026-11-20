@@ -64,3 +64,9 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to key[*]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sw[*]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ledr[*]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to gpio0[*]
+
+# Drive strength and slew rate for outputs and bidirectional pins
+set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to ledr[*]
+set_instance_assignment -name SLEW_RATE 1 -to ledr[*]
+set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to gpio0[*]
+set_instance_assignment -name SLEW_RATE 1 -to gpio0[*]

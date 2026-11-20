@@ -13,8 +13,10 @@ with Quartus Prime Lite 25.1std (`quartus_sh`, `qsys-script`).
 | `nested_qsys/` | DE0-CV, Cyclone V `5CEBA4F23C7`      | nested Platform Designer systems, custom `_hw.tcl` |
 | `hps_soc/`     | DE10-Nano, Cyclone V SoC `5CSEBA6U23I7` | HPS (`altera_hps`), DDR3/HPS I/O conduits, nested system |
 
-Pin locations follow the boards' documented pin-outs to the best of our
-knowledge; they have not been checked by the fitter.
+All three projects pass a full Quartus Prime Lite 25.1std compilation
+(synthesis, fit, assembler, timing analysis) with timing met; pin
+locations are therefore accepted by the fitter. The HPS DDR3 locations
+are the dedicated pins the fitter assigns for the DE10-Nano device.
 
 ## `simple/`
 
