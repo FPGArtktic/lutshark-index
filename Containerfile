@@ -25,7 +25,7 @@ COPY . .
 RUN cargo build --release --locked -p lutshark-web
 
 # Third-party licence attributions for every linked crate.
-RUN cargo install --locked cargo-about \
+RUN cargo install --locked --features cli cargo-about \
  && cargo about generate --fail -o THIRD-PARTY-NOTICES.html about.hbs
 
 # ---- runtime stage ---------------------------------------------------------
