@@ -107,15 +107,20 @@ fn blinky_sdc() {
 
     let fp = of(&e, "set_false_path");
     assert_eq!(fp.len(), 1);
-    assert_eq!(fp[0].args, ["-from", "[get_ports {key[*]}]", "-to", ""]);
-    // `all_registers` is not a substitute command: reported, not executed.
-    assert_eq!(e.unknown_commands.len(), 1);
-    assert_eq!(e.unknown_commands[0].0, "all_registers");
-    assert_eq!(e.unknown_commands[0].1.start.line(), 23);
+    assert_eq!(
+        fp[0].args,
+        ["-from", "[get_ports {key[*]}]", "-to", "[all_registers]"]
+    );
+    // `all_registers` is a recording substitute: nothing is unknown.
+    assert!(e.unknown_commands.is_empty(), "{:?}", e.unknown_commands);
+    let regs = of(&e, "all_registers");
+    assert_eq!(regs.len(), 1);
+    assert_eq!(line(regs[0]), 23);
 
     assert_eq!(
         counts(&e),
         BTreeMap::from([
+            ("all_registers", 1),
             ("create_clock", 1),
             ("derive_clock_uncertainty", 1),
             ("get_ports", 18),
@@ -250,16 +255,12 @@ fn de10nano_top_sdc() {
 fn led_ctrl_hw_tcl() {
     let e = fixture("nested_qsys/ip/led_ctrl/led_ctrl_hw.tcl", Dialect::HwTcl);
     assert!(e.errors.is_empty(), "{:?}", e.errors);
-    // `set_fileset_property` is not in the substitute table.
-    let unknown: Vec<(&str, u32)> = e
-        .unknown_commands
+    assert!(e.unknown_commands.is_empty(), "{:?}", e.unknown_commands);
+    let filesets: Vec<u32> = of(&e, "set_fileset_property")
         .iter()
-        .map(|(n, l)| (n.as_str(), l.start.line()))
+        .map(|r| line(r))
         .collect();
-    assert_eq!(
-        unknown,
-        [("set_fileset_property", 19), ("set_fileset_property", 23)]
-    );
+    assert_eq!(filesets, [19, 23]);
     let ports: Vec<(u32, String)> = of(&e, "add_interface_port")
         .iter()
         .map(|r| (line(r), r.args.join(" ")))
@@ -282,6 +283,7 @@ fn led_ctrl_hw_tcl() {
             ("add_interface_port", 8),
             ("add_parameter", 1),
             ("package", 1),
+            ("set_fileset_property", 2),
             ("set_interface_property", 11),
             ("set_module_property", 8),
             ("set_parameter_property", 3),

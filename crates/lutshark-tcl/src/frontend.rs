@@ -585,6 +585,33 @@ mod tests {
     }
 
     #[test]
+    fn all_registers_and_fileset_properties_are_recorded_not_unknown() {
+        let sdc = "create_clock -name c -period 10 [get_ports clk]\n\
+                   set_false_path -from [all_registers] -to [get_ports led]\n";
+        let hw = "package require -exact qsys 16.1\n\
+                  add_fileset QUARTUS_SYNTH QUARTUS_SYNTH \"\" \"\"\n\
+                  set_fileset_property QUARTUS_SYNTH TOP_LEVEL led_ctrl\n";
+        let input = input(&[("t.sdc", sdc), ("led_ctrl_hw.tcl", hw)]);
+        let out = TclFrontend::new().index(&input).unwrap();
+        assert_eq!(out.validate(&input), vec![]);
+        for e in &out.coverage.entries {
+            assert_eq!(e.status, CoverageStatus::Indexed, "{e:?}");
+        }
+        // all_registers names no port; the port of the same command still
+        // becomes a constraint.
+        let names: Vec<_> = out
+            .references
+            .iter()
+            .filter(|r| r.kind == ReferenceKind::Constraint)
+            .filter_map(|r| match &r.target {
+                ReferenceTarget::Unresolved { name } => Some(name.as_str()),
+                ReferenceTarget::Symbol { .. } => None,
+            })
+            .collect();
+        assert_eq!(names, ["clk", "led"]);
+    }
+
+    #[test]
     fn base_names_drop_bus_indices_only() {
         assert_eq!(base_name("led[3]"), "led");
         assert_eq!(base_name("key[*]"), "key");

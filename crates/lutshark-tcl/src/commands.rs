@@ -62,6 +62,7 @@ pub const SUBSTITUTE_COMMANDS: &[SubstituteCommand] = &[
     sub("get_registers", SDC, true, "collection of registers"),
     sub("get_keepers", SDC, true, "collection of keepers"),
     sub("get_clocks", SDC, true, "collection of clocks"),
+    sub("all_registers", SDC, true, "collection of all registers"),
     // SDC: constraints.
     sub("create_clock", SDC, false, "defines a clock on ports/pins"),
     sub(
@@ -118,6 +119,12 @@ pub const SUBSTITUTE_COMMANDS: &[SubstituteCommand] = &[
     sub("add_parameter", HW, false, "component parameter"),
     sub("set_parameter_property", HW, false, "parameter property"),
     sub("add_fileset", HW, false, "fileset declaration"),
+    sub(
+        "set_fileset_property",
+        HW,
+        false,
+        "fileset property, e.g. its top-level module",
+    ),
     sub("add_fileset_file", HW, false, "HDL file of the component"),
     sub("add_interface", HW, false, "component interface"),
     sub("set_interface_property", HW, false, "interface property"),
