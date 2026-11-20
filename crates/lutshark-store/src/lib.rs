@@ -16,15 +16,22 @@
 //!   replaces it as a whole; outputs are never merged partially.
 //! * Unresolved references are stored and returned like any other.
 //!
-//! [`MemoryStore`] is the only implementation today. A SQLite store with
-//! the same trait is planned (see `docs/dev/storage.rst`).
+//! Two implementations behave identically (one conformance test suite
+//! runs against both): [`MemoryStore`] keeps everything in memory,
+//! [`SqliteStore`] keeps it in one SQLite database file that survives
+//! restarts and upgrades (see `docs/dev/storage.rst`).
 
+#[cfg(test)]
+mod conformance;
 mod memory;
+mod sqlite;
 
 pub use memory::MemoryStore;
+pub use sqlite::{SCHEMA_VERSION, SqliteStore};
 
 use lutshark_model::{
-    CommitId, CoverageReport, FrontendOutput, Reference, Symbol, SymbolId, ValidationIssue,
+    CommitId, CoverageReport, FrontendInfo, FrontendOutput, Reference, Symbol, SymbolId,
+    ValidationIssue,
 };
 use thiserror::Error;
 
@@ -51,6 +58,19 @@ pub enum StoreError {
     /// lock. Data may be incomplete; restart and re-index.
     #[error("store lock poisoned")]
     Poisoned,
+    /// The database failed (I/O, corruption, a constraint, an unreadable
+    /// stored value).
+    #[error("database error: {0}")]
+    Database(String),
+    /// The database was written by a newer lutshark. It is left untouched;
+    /// run that version, or restore a backup.
+    #[error("database schema version {found} is newer than this build supports ({supported})")]
+    SchemaTooNew {
+        /// Version found in the file.
+        found: u32,
+        /// Highest version this build knows.
+        supported: u32,
+    },
 }
 
 /// Storage of index snapshots keyed by commit.
@@ -79,6 +99,22 @@ pub trait IndexStore: Send + Sync {
     fn latest_commit(&self) -> Result<Option<CommitId>, StoreError> {
         Ok(self.commits()?.pop())
     }
+
+    /// Name and version of every frontend whose output is stored for
+    /// `commit`, sorted by name.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::UnknownCommit`] if `commit` is not indexed.
+    fn frontends(&self, commit: &CommitId) -> Result<Vec<FrontendInfo>, StoreError>;
+
+    /// Removes everything stored for `commit`, so that it can be indexed
+    /// again from scratch. Forgetting an unknown commit does nothing.
+    ///
+    /// # Errors
+    ///
+    /// Implementation-specific storage errors.
+    fn forget(&self, commit: &CommitId) -> Result<(), StoreError>;
 
     /// Symbols of `commit` whose name contains `query` (case-insensitive),
     /// sorted by name then id, at most `limit` of them.

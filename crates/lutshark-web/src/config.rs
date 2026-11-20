@@ -72,6 +72,16 @@ pub struct TlsConfig {
     pub allow_tls12: bool,
 }
 
+/// The `[storage]` section.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct StorageConfig {
+    /// SQLite database file holding the index (created if missing,
+    /// migrated automatically). Unset: the index is kept in memory and
+    /// rebuilt on every start.
+    pub path: Option<PathBuf>,
+}
+
 /// The whole configuration file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -82,6 +92,8 @@ pub struct Config {
     pub auth: AuthConfig,
     /// `[repos]`: directory of git repositories to index and browse.
     pub repos: Option<crate::catalog::ReposConfig>,
+    /// `[storage]`: where the index is kept.
+    pub storage: StorageConfig,
 }
 
 impl Config {
@@ -140,6 +152,13 @@ impl Config {
                 ));
             }
         }
+        if let Some(p) = &self.storage.path
+            && !p.is_absolute()
+        {
+            return Err(ConfigError::Invalid(
+                "storage.path must be an absolute path".to_owned(),
+            ));
+        }
         Ok(())
     }
 
@@ -153,6 +172,12 @@ impl Config {
                 self.server.bind, self.auth.anonymous_role
             ));
         }
+        if self.repos.is_some() && self.storage.path.is_none() {
+            w.push(
+                "[storage] path is not set: the index is kept in memory and rebuilt on every start"
+                    .to_owned(),
+            );
+        }
         if self.auth.mode == AuthMode::Local && !self.auth.cookie_secure {
             w.push(
                 "auth.cookie_secure = false: session cookies are sent over plain HTTP".to_owned(),
@@ -165,6 +190,21 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn storage_path_must_be_absolute() {
+        let c =
+            Config::from_toml("[storage]\npath = \"/var/lib/lutshark/index.sqlite3\"\n").unwrap();
+        assert_eq!(
+            c.storage.path.as_deref(),
+            Some(Path::new("/var/lib/lutshark/index.sqlite3"))
+        );
+        assert!(Config::from_toml("[storage]\npath = \"index.sqlite3\"\n").is_err());
+        assert!(
+            Config::from_toml("[storage]\nfile = \"/x\"\n").is_err(),
+            "unknown key"
+        );
+    }
 
     #[test]
     fn empty_file_gives_safe_defaults() {

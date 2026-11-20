@@ -54,6 +54,10 @@ rcgen = { version = "0.13", default-features = false, features = ["aws_lc_rs", "
 # TLS: aws-lc-rs is the only crypto provider (hybrid post-quantum key
 # exchange X25519MLKEM768); ring is deliberately not enabled.
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
+# Persistent index and review data. "bundled" compiles the SQLite C
+# library (public domain) into the binary: no system library, one known
+# version everywhere (ADR-0007).
+rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

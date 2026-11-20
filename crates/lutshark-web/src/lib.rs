@@ -40,7 +40,7 @@ use lutshark_model::Frontend;
 use lutshark_store::IndexStore;
 use serde::Serialize;
 
-pub use config::{Config, ConfigError, ServerConfig, TlsConfig};
+pub use config::{Config, ConfigError, ServerConfig, StorageConfig, TlsConfig};
 pub use server::{ServeError, serve, serve_on};
 
 /// Version of this build.
@@ -48,6 +48,22 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Git commit of this build (`unknown` if it could not be determined).
 pub const BUILD_COMMIT: &str = env!("LUTSHARK_BUILD_COMMIT");
+
+/// Opens the index store configured in `[storage]`: the SQLite database
+/// at `path`, or an in-memory store when no path is set.
+///
+/// # Errors
+///
+/// The store's error if the database cannot be opened or migrated, or was
+/// written by a newer lutshark.
+pub fn open_store(
+    config: &StorageConfig,
+) -> Result<Arc<dyn IndexStore>, lutshark_store::StoreError> {
+    Ok(match &config.path {
+        Some(path) => Arc::new(lutshark_store::SqliteStore::open(path)?),
+        None => Arc::new(lutshark_store::MemoryStore::new()),
+    })
+}
 
 /// Name of the session cookie.
 pub const SESSION_COOKIE: &str = "lutshark_session";

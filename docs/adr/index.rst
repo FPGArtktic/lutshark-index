@@ -16,3 +16,4 @@ Significant decisions are recorded as ADRs, numbered in order. Status is
    0004-tls-post-quantum
    0005-lexical-index
    0006-tcl-interpreter
+   0007-sqlite-storage

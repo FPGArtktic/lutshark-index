@@ -114,6 +114,8 @@ enum CliError {
     },
     #[error(transparent)]
     Serve(#[from] ServeError),
+    #[error("index store: {0}")]
+    Store(#[from] lutshark_store::StoreError),
     #[error("empty password")]
     EmptyPassword,
     #[error("{0}")]
@@ -152,11 +154,27 @@ fn check_config(path: &Path) -> Result<(), CliError> {
     if let Some(tls) = &config.server.tls {
         lutshark_web::tls::server_config(tls).map_err(ServeError::from)?;
     }
+    // The database itself is not opened: that would migrate it.
+    let storage = match &config.storage.path {
+        Some(p) => {
+            let dir = p.parent().filter(|d| d.is_dir()).ok_or_else(|| {
+                CliError::Usage(format!(
+                    "storage.path {}: the directory does not exist",
+                    p.display()
+                ))
+            })?;
+            format!(
+                "sqlite:{}",
+                dir.join(p.file_name().unwrap_or_default()).display()
+            )
+        }
+        None => "memory".to_owned(),
+    };
     for w in config.warnings() {
         eprintln!("warning: {w}");
     }
     println!(
-        "configuration OK: bind={}, auth.mode={:?}, users={}",
+        "configuration OK: bind={}, auth.mode={:?}, users={}, storage={storage}",
         config.server.bind,
         config.auth.mode,
         state.auth.accounts()?.len()
@@ -295,7 +313,13 @@ fn serve(path: &Path) -> Result<(), CliError> {
     for w in config.warnings() {
         tracing::warn!("{w}");
     }
-    let state = AppState::new(&config, Arc::new(MemoryStore::new()))?;
+    let store = lutshark_web::open_store(&config.storage)?;
+    if let Some(p) = &config.storage.path {
+        tracing::info!(path = %p.display(), "index stored in SQLite");
+    } else {
+        tracing::info!("index kept in memory");
+    }
+    let state = AppState::new(&config, store)?;
     tracing::info!(
         version = lutshark_web::VERSION,
         commit = lutshark_web::BUILD_COMMIT,

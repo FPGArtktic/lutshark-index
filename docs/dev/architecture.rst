@@ -17,7 +17,7 @@ Crates
      node [width=1.9];
      web [label="lutshark-web\nbinary lutshark: axum, TLS, HTML", fillcolor="#fdf0dc", color="#b26a00"];
      auth [label="lutshark-auth\nroles, Argon2id, sessions"];
-     store [label="lutshark-store\nIndexStore, in-memory"];
+     store [label="lutshark-store\nIndexStore: memory, SQLite"];
      git [label="lutshark-git\ngix, read-only"];
      tcl [label="lutshark-tcl\nsandboxed Tcl"];
      lex [label="lutshark-lexical\nlexical index, colouring"];

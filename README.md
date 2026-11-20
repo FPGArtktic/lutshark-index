@@ -142,6 +142,7 @@ Working today: browsing, syntax colouring, the lexical cross-reference
 index (Elixir-style: declarations by pattern, references by name, always
 `heuristic` or `unresolved`), the Tcl sandbox with constraint and clock
 references, comparing versions, the Markdown viewer, coverage reports,
+a persistent SQLite index with automatic schema migrations,
 authentication, HTTPS and the container image. It is tested on the
 bundled Quartus fixtures (`tests/fixtures/quartus/`: plain Verilog,
 nested Platform Designer systems, Cyclone V HPS; all compile in Quartus
@@ -150,7 +151,7 @@ Prime Lite 25.1) and on several public Quartus repositories.
 Not yet: semantic HDL frontends (elaboration, drivers vs. loads,
 `include` links; the SystemVerilog backend is an open decision,
 ADR-0003), Platform Designer navigation (`.qsys`, `.ip`), and the review
-features planned for evaluations: SQLite storage, threaded line comments,
+features planned for evaluations: threaded line comments,
 findings tagged with Common Criteria components, and Markdown/PDF
 reports.
 

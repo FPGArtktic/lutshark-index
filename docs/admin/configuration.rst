@@ -53,6 +53,23 @@ See :doc:`authentication` for the meaning of each mode.
 ``[[auth.users]]``
    ``name``, ``password_hash``, ``role`` per user.
 
+``[repos]``
+   The directory of git repositories to index, see :doc:`repositories`.
+
+``[storage]``
+-------------
+
+``path`` (default: not set)
+   Absolute path of the SQLite database that holds the index, for example
+   ``"/var/lib/lutshark/index.sqlite3"``. The file is created if missing
+   (readable by its owner only), and its schema is migrated automatically
+   on start. A database written by a newer lutshark is refused and left
+   unchanged. Without ``path`` the index is kept in memory and rebuilt on
+   every start; the server warns about this when ``[repos]`` is set.
+
+   ``check-config`` only checks that the directory exists; it never opens
+   the database, so it cannot migrate it.
+
 Logging
 -------
 
@@ -71,4 +88,6 @@ The server warns (and ``check-config`` prints) when:
 * mode ``local`` with ``Secure`` cookies is served over plain HTTP on a
   non-loopback address (browsers will not send the cookie unless a TLS
   proxy is in front);
-* ``server.tls.allow_tls12 = true``.
+* ``server.tls.allow_tls12 = true``;
+* ``[repos]`` is set but ``[storage] path`` is not (the index is rebuilt
+  on every start).

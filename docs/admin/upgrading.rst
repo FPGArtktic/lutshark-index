@@ -11,8 +11,8 @@ outside it:
 Path in the container             Mount        Contents
 ================================  ===========  ==========================================
 ``/etc/lutshark/lutshark.toml``   read-only    configuration (part of your deployment)
-``/var/lib/lutshark``             read-write   data: ``users.toml`` (accounts), later the
-                                               index database
+``/var/lib/lutshark``             read-write   data: ``users.toml`` (accounts) and
+                                               ``index.sqlite3`` (the index)
 ``/srv/lutshark/repos``           read-only    git repositories to index
 ``/etc/lutshark/tls``             read-only    certificate and key, if HTTPS is enabled
 ================================  ===========  ==========================================
@@ -58,7 +58,7 @@ Upgrading
 
 1. **Read the release notes** for configuration changes.
 
-2. **Back up the data volume** (accounts, later the index):
+2. **Back up the data volume** (accounts and the index database):
 
    .. code-block:: sh
 
@@ -87,14 +87,18 @@ Upgrading
 
 Rollback: set the previous tag and run ``docker compose up -d`` again. If
 a release migrated the data volume, restore the backup from step 2 first;
-release notes say when that is the case.
+release notes say when that is the case. An older image refuses to open a
+database whose schema a newer one has migrated (it never modifies it), so
+a forgotten restore shows up as a clear start-up error, not as damage.
 
 What an upgrade does and does not keep
 --------------------------------------
 
 Kept
-   Accounts (``users.toml``), configuration, repositories, and in future
-   the index database.
+   Accounts (``users.toml``), configuration, repositories and the index
+   database. The index of every commit records the build that produced
+   it; after an upgrade each commit is indexed again the first time it is
+   needed, so that no page shows results of an older indexer.
 
 Not kept
    Login sessions live in memory, so users sign in again after a restart.
@@ -111,4 +115,7 @@ Compatibility promises
   version. Older servers reject files with fields they do not know, so
   roll back the data volume together with the image.
 * Data in ``/var/lib/lutshark`` that needs a format change is migrated
-  automatically on start, and the release notes announce it.
+  automatically on start, and the release notes announce it. The SQLite
+  schema version is stored in the database (``PRAGMA user_version``);
+  every migration runs in its own transaction, so an interrupted start
+  leaves the previous version intact.

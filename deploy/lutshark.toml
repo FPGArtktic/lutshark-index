@@ -23,3 +23,8 @@ cookie_secure = true
 [repos]
 # Mounted read-only by compose.yaml from ./repos; put git repositories there.
 root = "/srv/lutshark/repos"
+
+[storage]
+# The index lives in the data volume next to the accounts: a restart or an
+# image upgrade keeps it, and the schema is migrated automatically.
+path = "/var/lib/lutshark/index.sqlite3"

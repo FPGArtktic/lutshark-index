@@ -448,3 +448,58 @@ async fn coverage_without_a_commit_lists_every_project() {
     assert!(body.contains("<a href=\"/p/demo/"), "{body}");
     assert!(body.contains("rtl/top.v"));
 }
+
+#[test]
+fn sqlite_index_survives_a_restart_and_is_redone_for_another_build() {
+    let root = repos("sqlite");
+    let db = std::env::temp_dir().join(format!("lutshark-browse-sqlite-{}.db", std::process::id()));
+    for f in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{f}", db.display()));
+    }
+    let config = Config {
+        repos: Some(ReposConfig {
+            root,
+            scan_interval_secs: 60,
+            max_file_bytes: 1 << 20,
+            max_versions: 50,
+        }),
+        storage: lutshark_web::StorageConfig {
+            path: Some(db.clone()),
+        },
+        ..Config::default()
+    };
+    config.validate().unwrap();
+    let scan = || {
+        let store = lutshark_web::open_store(&config.storage).unwrap();
+        let state = AppState::new(&config, store.clone()).unwrap();
+        (state.scan_repos(config.repos.as_ref().unwrap()), store)
+    };
+    let (first, _) = scan();
+    assert_eq!(first.indexed, 2);
+    // A restart finds both commits in the database.
+    let (again, store) = scan();
+    assert_eq!(again.indexed, 0, "nothing indexed twice");
+    let commits = store.commits().unwrap();
+    assert_eq!(commits.len(), 2);
+
+    // A commit indexed by another build is indexed again.
+    let old = lutshark_model::FrontendInfo {
+        name: "indexer".into(),
+        version: "0.0.1+0000000".into(),
+    };
+    store
+        .put(lutshark_model::FrontendOutput::empty(
+            old.clone(),
+            commits[0].clone(),
+        ))
+        .unwrap();
+    drop(store);
+    let (redo, store) = scan();
+    assert_eq!(redo.indexed, 1);
+    let runs = store.frontends(&commits[0]).unwrap();
+    assert!(
+        runs.iter()
+            .any(|r| r.name == "indexer" && r.version != old.version)
+    );
+    assert!(runs.iter().any(|r| r.name == "tcl"), "{runs:?}");
+}

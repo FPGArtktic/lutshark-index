@@ -22,6 +22,11 @@ rustls
    TLS protocol implementation (Apache-2.0 OR ISC OR MIT).
 argon2
    Password hashing, RustCrypto (MIT OR Apache-2.0).
+rusqlite, SQLite
+   Database of the index (``rusqlite``, MIT). The ``bundled`` feature
+   compiles the SQLite C library (public domain) into the binary, so the
+   version is the same on every system and no system library is used
+   (ADR-0007).
 axum, tokio, hyper
    HTTP server stack (MIT).
 

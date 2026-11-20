@@ -117,10 +117,14 @@ pub struct Catalog {
 
 /// Name and version of the indexer, recorded as provenance of the
 /// coverage entries it writes itself.
+/// The indexer's own run (coverage of files no frontend took). Its version
+/// names the build, so that a persistent store indexed by another build is
+/// recognised and indexed again: frontends change between builds even
+/// when their version numbers do not.
 fn indexer_info() -> FrontendInfo {
     FrontendInfo {
         name: "indexer".to_owned(),
-        version: env!("CARGO_PKG_VERSION").to_owned(),
+        version: format!("{}+{}", crate::VERSION, crate::BUILD_COMMIT),
     }
 }
 
@@ -234,8 +238,18 @@ pub fn index_commit(
     store: &dyn IndexStore,
     frontends: &[Arc<dyn Frontend>],
 ) -> Result<bool, String> {
-    if store.commits().map_err(|e| e.to_string())?.contains(commit) {
-        return Ok(false);
+    match store.frontends(commit) {
+        Ok(runs) if runs.contains(&indexer_info()) => return Ok(false),
+        Ok(runs) => {
+            let by = runs
+                .iter()
+                .find(|r| r.name == "indexer")
+                .map_or("an unknown build", |r| r.version.as_str());
+            tracing::info!(commit = %commit.short(), %by, "indexed by another build; indexing again");
+            store.forget(commit).map_err(|e| e.to_string())?;
+        }
+        Err(lutshark_store::StoreError::UnknownCommit(_)) => {}
+        Err(e) => return Err(e.to_string()),
     }
     let walk = repo
         .walk(commit, |p| Language::from_path(p).is_some())
