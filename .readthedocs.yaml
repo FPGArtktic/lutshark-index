@@ -7,6 +7,9 @@ build:
   os: ubuntu-24.04
   tools:
     python: "3.12"
+  # Diagrams are rendered by Graphviz (sphinx.ext.graphviz).
+  apt_packages:
+    - graphviz
 
 sphinx:
   configuration: docs/conf.py

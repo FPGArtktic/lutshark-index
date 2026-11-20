@@ -11,7 +11,37 @@ author = "Mateusz Okulanis"
 copyright = "2026, Mateusz Okulanis"  # noqa: A001 - Sphinx config name
 release = "0.1.0"
 
-extensions: list[str] = []
+extensions: list[str] = ["sphinx.ext.graphviz"]
+
+# Diagrams are Graphviz, rendered to SVG at build time (no JavaScript).
+# Nodes carry their own pastel fill and dark text, edges and labels are a
+# mid grey, and the background is transparent, so every diagram reads the
+# same in the day and night themes. Colours follow the web UI palette.
+graphviz_output_format = "svg"
+graphviz_dot_args = [
+    "-Gbgcolor=transparent",
+    # Relative to _images/, where Sphinx writes the SVG files.
+    "-Gstylesheet=../_static/diagram.css",
+    "-Gfontname=Helvetica",
+    "-Gfontsize=12",
+    "-Gfontcolor=#8d97a1",
+    "-Gpad=0.2",
+    "-Gnodesep=0.35",
+    "-Granksep=0.45",
+    "-Nshape=box",
+    "-Nstyle=rounded,filled",
+    "-Nfillcolor=#e5f0fb",
+    "-Ncolor=#1a73c8",
+    "-Nfontcolor=#1d2329",
+    "-Nfontname=Helvetica",
+    "-Nfontsize=12",
+    "-Nmargin=0.15,0.07",
+    "-Ecolor=#8d97a1",
+    "-Efontcolor=#8d97a1",
+    "-Efontname=Helvetica",
+    "-Efontsize=10",
+    "-Earrowsize=0.7",
+]
 
 exclude_patterns = ["_build", ".venv"]
 highlight_language = "none"

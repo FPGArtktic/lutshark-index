@@ -32,6 +32,31 @@ Permission                viewer    auditor    admin
 ``manage_index``          no        no         yes
 ========================  ========  =========  =======
 
+.. graphviz::
+   :caption: How a request is authorised.
+   :alt: Flow from a request through the session cookie or anonymous role
+         to a role, a permission check and the handler.
+
+   digraph authz {
+     rankdir=LR;
+     req [label="Request", fillcolor="#fdf0dc", color="#b26a00"];
+     mode [label="auth.mode", shape=diamond, style=filled];
+     anon [label="anonymous_role\n(default viewer)"];
+     sess [label="Session cookie\nlutshark_session"];
+     user [label="User and role\nre-checked against\nthe users file"];
+     perm [label="Permission\nrequired by the handler", shape=diamond, style=filled];
+     ok [label="Page / API answer", fillcolor="#e8f5ee", color="#1d8a4e"];
+     deny [label="Login page or 403", fillcolor="#fbe9eb", color="#c62f3b"];
+     req -> mode;
+     mode -> anon [label="none"];
+     mode -> sess [label="local"];
+     sess -> user [label="valid"];
+     sess -> deny [label="missing or expired"];
+     anon -> perm; user -> perm;
+     perm -> ok [label="role has it"];
+     perm -> deny [label="role lacks it"];
+   }
+
 Users and passwords
 -------------------
 

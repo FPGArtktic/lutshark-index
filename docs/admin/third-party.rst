@@ -33,3 +33,11 @@ SystemVerilog backend may be a separate helper process (slang); if that is
 chosen (ADR-0003), it will be recorded here with its licence. External
 programs are not linked and therefore do not affect the licence of the
 binary.
+
+Documentation toolchain
+-----------------------
+
+The documentation is built with Sphinx and the furo theme
+(``docs/requirements.txt``); its diagrams are rendered by Graphviz
+(``dot``, Eclipse Public License 1.0) when the documentation is built.
+None of these is part of the ``lutshark`` binary or the container image.

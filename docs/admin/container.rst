@@ -9,6 +9,31 @@ licence files and a default configuration. The server runs as an
 unprivileged user on a read-only root file system and needs no network
 access other than the listening socket.
 
+.. graphviz::
+   :caption: A deployment: the container sees its configuration, its data
+             volume and the repositories, nothing else.
+   :alt: Deployment diagram with the browser, the container and its three
+         volumes, and a host job that updates the repositories.
+
+   digraph deploy {
+     rankdir=LR;
+     browser [label="Browser\n(auditors)", fillcolor="#fdf0dc", color="#b26a00"];
+     subgraph cluster_host {
+       label="Host"; style="rounded,dashed"; color="#8d97a1";
+       subgraph cluster_ct {
+         label="Container: non-root, read-only root fs"; style="rounded"; color="#1a73c8";
+         srv [label="lutshark serve\n:8080 HTTP or HTTPS"];
+       }
+       etc [label="/etc/lutshark\nconfig, users file, TLS key\n(read-only)", shape=folder];
+       data [label="/var/lib/lutshark\ndata volume\n(kept on upgrade)", shape=folder, fillcolor="#e8f5ee", color="#1d8a4e"];
+       repos [label="/srv/lutshark/repos\ngit repositories\n(read-only)", shape=folder];
+       cron [label="git fetch --tags\n(cron job on the host)", style="rounded,dashed,filled", fillcolor="#f8fafb", color="#8d97a1"];
+     }
+     browser -> srv [label="TLS 1.3\nX25519MLKEM768"];
+     srv -> etc; srv -> data; srv -> repos;
+     cron -> repos [style=dashed];
+   }
+
 Building
 --------
 

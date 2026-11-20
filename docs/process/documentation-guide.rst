@@ -104,6 +104,40 @@ Conventions:
   the software does, not what it will do. Plans are marked as plans.
 - Wrap prose at 80 columns or less.
 
+Diagrams
+--------
+
+Diagrams are Graphviz ``.. graphviz::`` blocks in the reST source, so they
+are reviewed and versioned like text and cannot drift from a separate
+image file. The build renders them to SVG; ``conf.py`` sets the shared
+style (``graphviz_dot_args``): pastel boxes with dark text on a
+transparent background, readable in the day and night themes. Inside a
+diagram:
+
+- give every diagram a ``:caption:`` and an ``:alt:`` text;
+- use the palette of the web UI: blue (``#e5f0fb``/``#1a73c8``) for
+  components and pages, green (``#e8f5ee``/``#1d8a4e``) for data and
+  ``resolved``, amber (``#fdf0dc``/``#b26a00``) for actors and entry
+  points, red (``#fbe9eb``/``#c62f3b``) for refusals;
+- draw planned parts dashed and grey (``style="rounded,dashed,filled"``,
+  ``fillcolor="#f8fafb"``, ``color="#8d97a1"``) and say "planned" in the
+  label.
+
+Building the documentation needs the ``dot`` program (package
+``graphviz``); CI and Read the Docs install it. ``README.md`` uses Mermaid
+instead, because GitHub renders it and cannot render Graphviz.
+
+Screenshots
+-----------
+
+Screenshots live in ``docs/_static/screenshots/`` and are used by the user
+guide and ``README.md``. Take them from a server that indexes only
+repositories whose content may be published (``demo-blinky`` and this
+repository's fixtures), at 1280 pixels wide, in the day theme unless the
+night theme is the point; compress them losslessly (``optipng -o2
+-strip all``). Replace a screenshot in the same patch as the change that
+alters what it shows, and describe it with an ``:alt:`` text.
+
 Architecture decision records
 -----------------------------
 

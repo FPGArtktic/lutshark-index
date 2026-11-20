@@ -28,3 +28,19 @@ table.docutils th {
 }
 
 code.literal { border-radius: 6px; }
+
+/* Screenshots: framed like the cards of the web UI. */
+figure img[src*="screenshots/"] {
+  border: 1px solid var(--color-background-border);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(16, 24, 32, .06), 0 2px 8px rgba(16, 24, 32, .05);
+}
+figure figcaption { color: var(--color-foreground-secondary); font-size: .9em; }
+
+/* Graphviz diagrams scale with the column and stay centred. */
+div.graphviz { text-align: center; margin: 1.2em 0; }
+div.graphviz object, div.graphviz img { max-width: 100%; height: auto; }
+
+/* Two screenshots side by side on wide screens. */
+.shots { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 900px) { .shots { grid-template-columns: 1fr; } }

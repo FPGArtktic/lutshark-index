@@ -7,17 +7,26 @@ Architecture
 Crates
 ------
 
-.. code-block:: text
+.. graphviz::
+   :caption: Workspace crates. Arrows point from a crate to what it uses;
+             nothing points back.
+   :alt: Dependency graph of the workspace crates.
 
-   lutshark-web  (binary `lutshark`)
-     |-- lutshark-auth          roles, permissions, Argon2id, sessions, login limits
-     |-- lutshark-store         IndexStore trait, in-memory store (SQLite planned)
-     |-- lutshark-hdl-verilog   Verilog/SystemVerilog frontend (backend open, ADR-0003)
-     |-- lutshark-hdl-vhdl      VHDL frontend (vhdl_lang planned)
-     |-- lutshark-lexical       Elixir-style lexical index + highlighting (ADR-0005)
-     |-- lutshark-git           read-only repository access (gix, isolated)
-     |-- lutshark-tcl           sandboxed Tcl for SDC/QSF/QIP/_hw.tcl (ADR-0002)
-     `-- lutshark-model         core types and the Frontend trait
+   digraph crates {
+     rankdir=LR;
+     node [width=1.9];
+     web [label="lutshark-web\nbinary lutshark: axum, TLS, HTML", fillcolor="#fdf0dc", color="#b26a00"];
+     auth [label="lutshark-auth\nroles, Argon2id, sessions"];
+     store [label="lutshark-store\nIndexStore, in-memory"];
+     git [label="lutshark-git\ngix, read-only"];
+     tcl [label="lutshark-tcl\nsandboxed Tcl"];
+     lex [label="lutshark-lexical\nlexical index, colouring"];
+     v [label="lutshark-hdl-verilog\n(backend open, ADR-0003)", style="rounded,dashed,filled"];
+     vh [label="lutshark-hdl-vhdl\n(stub)", style="rounded,dashed,filled"];
+     model [label="lutshark-model\ntypes, Frontend trait", fillcolor="#e8f5ee", color="#1d8a4e"];
+     web -> {auth store git tcl lex v vh};
+     {store git tcl lex v vh} -> model;
+   }
 
 Dependencies point strictly downward: ``web -> {auth, store, frontends,
 tcl} -> model``. ``lutshark-model`` depends on nothing in the workspace.
@@ -26,6 +35,31 @@ Frontends never depend on each other, on ``store`` or on ``web``.
 
 Data flow
 ---------
+
+.. graphviz::
+   :caption: Indexing a commit and answering a request.
+   :alt: Pipeline from the repositories directory through the catalog,
+         git, the frontends and the store to the web pages.
+
+   digraph flow {
+     rankdir=LR;
+     repos [label="repos root\none git repo\nper project", shape=folder, fillcolor="#fdf0dc", color="#b26a00"];
+     cat [label="Catalog\nscan every\nscan_interval_secs"];
+     git [label="lutshark-git\nfiles of one commit\n(object store)"];
+     subgraph cluster_fe {
+       label="Frontends, first that accepts a file"; style="rounded,dashed"; color="#8d97a1";
+       tcl [label="tcl\nSDC QSF QIP _hw.tcl"];
+       lex [label="lexical\nHDL, other Tcl"];
+       hdl [label="verilog / vhdl\n(stubs)", style="rounded,dashed,filled"];
+     }
+     link [label="link_constraints\nports, top entity"];
+     store [label="IndexStore\nper commit", shape=cylinder, fillcolor="#e8f5ee", color="#1d8a4e"];
+     web [label="Web pages\nand /api/v1"];
+     repos -> cat -> git;
+     git -> {tcl lex hdl};
+     {tcl lex hdl} -> link -> store -> web;
+     web -> cat [label="unknown commit:\nindex on demand", style=dashed, constraint=false];
+   }
 
 1. The indexer reads files of one commit from the git object store (not
    from a writable checkout) and hands them to every frontend whose
