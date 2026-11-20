@@ -14,6 +14,8 @@ Crates
      |-- lutshark-store         IndexStore trait, in-memory store (SQLite planned)
      |-- lutshark-hdl-verilog   Verilog/SystemVerilog frontend (backend open, ADR-0003)
      |-- lutshark-hdl-vhdl      VHDL frontend (vhdl_lang planned)
+     |-- lutshark-lexical       Elixir-style lexical index + highlighting (ADR-0005)
+     |-- lutshark-git           read-only repository access (gix, isolated)
      |-- lutshark-tcl           sandboxed Tcl for SDC/QSF/QIP/_hw.tcl (ADR-0002)
      `-- lutshark-model         core types and the Frontend trait
 

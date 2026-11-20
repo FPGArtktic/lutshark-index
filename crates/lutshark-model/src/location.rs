@@ -117,6 +117,9 @@ impl TryFrom<RawPosition> for Position {
 }
 
 impl Position {
+    /// Line 1, column 1.
+    pub const START: Self = Self { line: 1, column: 1 };
+
     /// Creates a position.
     ///
     /// # Errors

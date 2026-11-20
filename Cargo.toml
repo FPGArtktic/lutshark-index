@@ -12,6 +12,7 @@ members = [
   "crates/lutshark-auth",
   "crates/lutshark-web",
   "crates/lutshark-git",
+  "crates/lutshark-lexical",
 ]
 
 [workspace.package]
@@ -31,6 +32,7 @@ lutshark-model = { path = "crates/lutshark-model" }
 lutshark-store = { path = "crates/lutshark-store" }
 lutshark-auth = { path = "crates/lutshark-auth" }
 lutshark-git = { path = "crates/lutshark-git" }
+lutshark-lexical = { path = "crates/lutshark-lexical" }
 lutshark-hdl-verilog = { path = "crates/lutshark-hdl-verilog" }
 lutshark-hdl-vhdl = { path = "crates/lutshark-hdl-vhdl" }
 

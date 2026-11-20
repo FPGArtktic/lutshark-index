@@ -14,3 +14,4 @@ Significant decisions are recorded as ADRs, numbered in order. Status is
    0002-tcl-sandbox-execution
    0003-systemverilog-backend
    0004-tls-post-quantum
+   0005-lexical-index

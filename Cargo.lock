@@ -1568,6 +1568,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lutshark-lexical"
+version = "0.1.0"
+dependencies = [
+ "lutshark-model",
+]
+
+[[package]]
 name = "lutshark-model"
 version = "0.1.0"
 dependencies = [
