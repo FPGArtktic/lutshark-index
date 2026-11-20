@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+
+QUARTUS_VERSION = "25.1"
+DATE = "17:30:00  November 20, 2026"
+
+# Revisions
+
+PROJECT_REVISION = "nested_top"

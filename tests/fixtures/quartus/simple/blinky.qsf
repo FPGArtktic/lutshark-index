@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+#
+# Quartus settings for the "simple" fixture (Terasic DE10-Lite, MAX 10).
+
+set_global_assignment -name FAMILY "MAX 10"
+set_global_assignment -name DEVICE 10M50DAF484C7G
+set_global_assignment -name TOP_LEVEL_ENTITY blinky_top
+set_global_assignment -name ORIGINAL_QUARTUS_VERSION 25.1
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+
+set_global_assignment -name VERILOG_FILE blinky_top.v
+set_global_assignment -name VERILOG_FILE blink_div.v
+set_global_assignment -name SEARCH_PATH .
+set_global_assignment -name SDC_FILE blinky.sdc
+
+# Clock: MAX10_CLK1_50
+set_location_assignment PIN_P11 -to clk
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to clk
+
+# Reset: SW[0]
+set_location_assignment PIN_C10 -to rst_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to rst_n
+
+# Push buttons
+set_location_assignment PIN_B8 -to key[0]
+set_location_assignment PIN_A7 -to key[1]
+set_instance_assignment -name IO_STANDARD "3.3 V SCHMITT TRIGGER" -to key[0]
+set_instance_assignment -name IO_STANDARD "3.3 V SCHMITT TRIGGER" -to key[1]
+
+# Red LEDs
+set_location_assignment PIN_A8 -to led[0]
+set_location_assignment PIN_A9 -to led[1]
+set_location_assignment PIN_A10 -to led[2]
+set_location_assignment PIN_B10 -to led[3]
+set_location_assignment PIN_D13 -to led[4]
+set_location_assignment PIN_C13 -to led[5]
+set_location_assignment PIN_E14 -to led[6]
+set_location_assignment PIN_D14 -to led[7]
+set_location_assignment PIN_A11 -to led[8]
+set_location_assignment PIN_B11 -to led[9]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led[*]
+set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to led[*]
