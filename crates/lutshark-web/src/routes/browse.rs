@@ -328,6 +328,64 @@ pub(super) struct ViewParams {
     /// `source` shows Markdown files as text instead of rendered.
     #[serde(default)]
     view: String,
+    /// Identifier whose declarations and references in the file are
+    /// marked (set by the links of the identifier page).
+    #[serde(default)]
+    mark: String,
+}
+
+/// Lines of one file that declare or reference a marked identifier.
+pub(super) struct Marks {
+    /// The identifier, as requested.
+    name: String,
+    /// Line -> `true` for a declaration, `false` for a reference only.
+    lines: std::collections::BTreeMap<u32, bool>,
+}
+
+/// Looks up the declarations and references of `name` in `path`.
+async fn file_marks(
+    state: &AppState,
+    info: &Arc<ProjectInfo>,
+    v: &Version,
+    path: &RepoPath,
+    name: &str,
+) -> Option<Marks> {
+    if name.is_empty() || name.len() > 256 {
+        return None;
+    }
+    let (st, inf, commit, n) = (
+        state.clone(),
+        Arc::clone(info),
+        v.commit.clone(),
+        name.to_owned(),
+    );
+    let ident = tokio::task::spawn_blocking(move || {
+        crate::catalog::index_commit(
+            &inf.repo,
+            &commit,
+            st.store.as_ref(),
+            st.frontends.as_slice(),
+        )
+        .ok()?;
+        st.store.identifier(&commit, &n).ok()
+    })
+    .await
+    .ok()??;
+    let mut lines = std::collections::BTreeMap::new();
+    for r in ident.references.iter().filter(|r| &r.location.path == path) {
+        lines.entry(r.location.start.line()).or_insert(false);
+    }
+    for d in ident
+        .definitions
+        .iter()
+        .filter(|d| &d.location.path == path)
+    {
+        lines.insert(d.location.start.line(), true);
+    }
+    Some(Marks {
+        name: name.to_owned(),
+        lines,
+    })
 }
 
 pub(super) async fn source_root(
@@ -475,6 +533,12 @@ async fn source(
             return page_denied(&state, &headers, &crate::Denied::Internal);
         }
     };
+    let marks = match (&view, &path) {
+        (View::File(..), Some(p)) if !params.mark.is_empty() => {
+            file_marks(&state, &info, &v, p, &params.mark).await
+        }
+        _ => None,
+    };
     let to_url = |p: &str| path_url(&info.name, &v.name, p);
     let history = match &view {
         View::File(_, h) => Some(h.clone()),
@@ -549,7 +613,7 @@ async fn source(
                 } else {
                     format!(
                         "{tabs}{}",
-                        render_file(&info.name, &v.name, path.as_ref(), &bytes)
+                        render_file(&info.name, &v.name, path.as_ref(), &bytes, marks.as_ref())
                     )
                 }
             } else {
@@ -560,7 +624,7 @@ async fn source(
                 };
                 format!(
                     "{tabs}{}",
-                    render_file(&info.name, &v.name, path.as_ref(), &bytes)
+                    render_file(&info.name, &v.name, path.as_ref(), &bytes, marks.as_ref())
                 )
             }
         }
@@ -902,7 +966,75 @@ pub(super) fn code_lines(
     lines
 }
 
-fn render_file(project: &str, version: &str, path: Option<&RepoPath>, bytes: &[u8]) -> String {
+/// Buckets of the overview ruler next to a file with marked lines.
+const RULER_BUCKETS: usize = 120;
+
+/// The bar above a file with marked lines: what is marked, one chip per
+/// line, and a link that clears the marks.
+fn marks_bar(project: &str, version: &str, m: &Marks) -> String {
+    let defs = m.lines.values().filter(|d| **d).count();
+    let refs = m.lines.len() - defs;
+    let mut s = format!(
+        "<div class=\"markbar\"><span class=\"mk\"></span><span>Marked: \
+         <a href=\"{}\">{}</a> \u{b7} {defs} declaration{} \u{b7} {refs} reference line{}</span><span class=\"lines\">",
+        escape(&ident_url(project, version, &m.name)),
+        escape(&m.name),
+        if defs == 1 { "" } else { "s" },
+        if refs == 1 { "" } else { "s" },
+    );
+    for (line, def) in &m.lines {
+        let _ = write!(
+            s,
+            "<a class=\"ref{}\" href=\"#L{line}\">{line}</a>",
+            if *def { " def" } else { "" }
+        );
+    }
+    s.push_str("</span><a class=\"clear\" href=\"?\">Clear</a></div>");
+    s
+}
+
+/// A strip along the right edge with a tick per marked region, like the
+/// overview ruler of an editor. Built from equal flex buckets so that it
+/// needs no inline style (the CSP forbids them).
+fn marks_ruler(count: usize, m: &Marks) -> String {
+    if count == 0 || m.lines.is_empty() {
+        return String::new();
+    }
+    let buckets = count.min(RULER_BUCKETS);
+    let mut slots: Vec<Option<(u32, bool)>> = vec![None; buckets];
+    for (line, def) in &m.lines {
+        let i = (*line as usize).saturating_sub(1) * buckets / count;
+        if let Some(slot) = slots.get_mut(i.min(buckets - 1)) {
+            match slot {
+                Some((_, d)) => *d |= *def,
+                None => *slot = Some((*line, *def)),
+            }
+        }
+    }
+    let mut s = String::from("<nav class=\"ruler\" aria-label=\"Marked lines\">");
+    for slot in slots {
+        match slot {
+            Some((line, def)) => {
+                let _ = write!(
+                    s,
+                    "<a class=\"{}\" href=\"#L{line}\" title=\"line {line}\"></a>",
+                    if def { "def" } else { "ref" }
+                );
+            }
+            None => s.push_str("<i></i>"),
+        }
+    }
+    s.push_str("</nav>");
+    s
+}
+
+fn render_file(
+    project: &str,
+    version: &str,
+    path: Option<&RepoPath>,
+    bytes: &[u8],
+    marks: Option<&Marks>,
+) -> String {
     let language = path.and_then(Language::from_path);
     let lang = language
         .map(|l| format!("<span class=\"badge\">{}</span>", escape(&language_name(l))))
@@ -926,20 +1058,29 @@ fn render_file(project: &str, version: &str, path: Option<&RepoPath>, bytes: &[u
         lines.len()
     };
     let mut s = format!(
-        "<div class=\"filebar\">{lang}{size}<span class=\"badge\">{count} line{}</span>{}</div>\
-         <div class=\"card code\"><table><tbody>",
+        "<div class=\"filebar\">{lang}{size}<span class=\"badge\">{count} line{}</span>{}</div>{}\
+         <div class=\"card code\">{}<table><tbody>",
         if count == 1 { "" } else { "s" },
         if lossy {
             "<span class=\"badge partial\">invalid UTF-8 replaced</span>"
         } else {
             ""
-        }
+        },
+        marks
+            .map(|m| marks_bar(project, version, m))
+            .unwrap_or_default(),
+        marks.map(|m| marks_ruler(count, m)).unwrap_or_default(),
     );
     for (i, line) in lines.iter().take(count).enumerate() {
         let n = i + 1;
+        let class = match marks.and_then(|m| u32::try_from(n).ok().and_then(|n| m.lines.get(&n))) {
+            Some(true) => " class=\"mark-def\"",
+            Some(false) => " class=\"mark-ref\"",
+            None => "",
+        };
         let _ = write!(
             s,
-            "<tr id=\"L{n}\"><td class=\"ln\"><a href=\"#L{n}\">{n}</a></td><td class=\"src\">{line}</td></tr>"
+            "<tr id=\"L{n}\"{class}><td class=\"ln\"><a href=\"#L{n}\">{n}</a></td><td class=\"src\">{line}</td></tr>"
         );
     }
     s.push_str("</tbody></table></div>");
@@ -1021,7 +1162,9 @@ fn render_ident(
     let mut c = chrome(state, headers, Nav::Projects, &here);
     c.principal = Some(principal);
     let panel = version_panel(info, v, &|ver| ident_url(&info.name, ver, shown));
-    let src = |path: &str, line: u32| format!("{}#L{line}", path_url(&info.name, &v.name, path));
+    let mark = format!("?mark={}", url_encode(shown));
+    let src =
+        |path: &str, line: u32| format!("{}{mark}#L{line}", path_url(&info.name, &v.name, path));
 
     let mut defs = String::new();
     if ident.definitions.is_empty() {
@@ -1059,7 +1202,7 @@ fn render_ident(
                 refs,
                 "<li><span class=\"tile\">{}</span><span><a class=\"name\" href=\"{}\">{}</a><br><span class=\"lines\">",
                 svg(icon::FILE),
-                escape(&path_url(&info.name, &v.name, path)),
+                escape(&format!("{}{mark}", path_url(&info.name, &v.name, path))),
                 escape(path)
             );
             // One link per line; a line counts as an instantiation if any
@@ -1144,12 +1287,60 @@ mod tests {
         );
     }
 
+    fn marks(lines: &[(u32, bool)]) -> Marks {
+        Marks {
+            name: "led".into(),
+            lines: lines.iter().copied().collect(),
+        }
+    }
+
+    #[test]
+    fn marked_lines_get_a_class_a_chip_and_a_ruler_tick() {
+        let m = marks(&[(2, true), (4, false)]);
+        let html = render_file("p", "latest", None, b"a\nb\nc\nd\n", Some(&m));
+        assert!(html.contains("<tr id=\"L2\" class=\"mark-def\">"), "{html}");
+        assert!(html.contains("<tr id=\"L4\" class=\"mark-ref\">"), "{html}");
+        assert!(html.contains("<tr id=\"L1\"><td"), "{html}");
+        assert!(
+            html.contains("1 declaration \u{b7} 1 reference line"),
+            "{html}"
+        );
+        assert!(html.contains("href=\"/p/p/latest/ident/led\""), "{html}");
+        assert!(
+            html.contains("<a class=\"ref def\" href=\"#L2\">2</a>"),
+            "{html}"
+        );
+        // Four lines, four buckets: ticks in the second and fourth.
+        assert!(
+            html.contains(
+                "<i></i><a class=\"def\" href=\"#L2\" title=\"line 2\"></a><i></i><a class=\"ref\""
+            ),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn ruler_folds_long_files_into_buckets() {
+        let m = marks(&[(1, false), (2, true), (10_000, false)]);
+        let r = marks_ruler(10_000, &m);
+        assert_eq!(r.matches("<i></i>").count(), RULER_BUCKETS - 2);
+        // Lines 1 and 2 share the first bucket; the declaration wins.
+        assert!(
+            r.starts_with(
+                "<nav class=\"ruler\" aria-label=\"Marked lines\"><a class=\"def\" href=\"#L1\""
+            ),
+            "{r}"
+        );
+        assert!(r.contains("#L10000"));
+        assert_eq!(marks_ruler(0, &m), "");
+    }
+
     #[test]
     fn file_view_escapes_and_numbers_lines() {
-        let html = render_file("p", "latest", None, b"<script>\nx\n");
+        let html = render_file("p", "latest", None, b"<script>\nx\n", None);
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains("id=\"L2\""));
         assert!(!html.contains("id=\"L3\""));
-        assert!(render_file("p", "latest", None, b"a\0b").contains("Binary file"));
+        assert!(render_file("p", "latest", None, b"a\0b", None).contains("Binary file"));
     }
 }

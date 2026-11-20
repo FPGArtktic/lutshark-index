@@ -271,6 +271,19 @@ async fn identifier_page_lists_definitions_and_references() {
     assert!(body.contains("rtl/top.v:1"), "port declaration");
     assert!(body.contains("top.sdc"), "mentioned in the SDC");
     assert!(body.contains("class=\"ref "));
+    // Line links open the file with the identifier marked.
+    assert!(
+        body.contains("href=\"/p/demo/latest/source/rtl/top.v?mark=clk#L1\""),
+        "{body}"
+    );
+    let (status, _, file) = get(&app, "/p/demo/latest/source/rtl/top.v?mark=clk").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(file.contains("<tr id=\"L1\" class=\"mark-def\">"), "{file}");
+    assert!(file.contains("class=\"markbar\""));
+    assert!(file.contains("class=\"ruler\""));
+    // Without the parameter nothing is marked.
+    let (_, _, plain) = get(&app, "/p/demo/latest/source/rtl/top.v").await;
+    assert!(!plain.contains("mark-def") && !plain.contains("markbar"));
     // Unknown names give an honest empty page, not an error.
     let (status, _, body) = get(&app, "/p/demo/latest/ident/nothing_here").await;
     assert_eq!(status, StatusCode::OK);

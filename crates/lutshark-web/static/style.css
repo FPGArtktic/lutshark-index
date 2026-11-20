@@ -715,3 +715,44 @@ code.hash-pill {
 .card.code.evaluated tr.exp.error td.src { color: var(--bad); }
 .card.code.evaluated .arrow { color: var(--muted); margin-right: 8px; }
 .card.code.evaluated a.via { margin-left: 10px; font-size: .78rem; color: var(--muted); font-family: var(--sans); }
+
+/* Lines marked from an identifier page: an amber bar, distinct from the
+   blue highlight of the line that was jumped to (:target). */
+.card.code tr.mark-ref td.ln { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--warn) 55%, transparent); }
+.card.code tr.mark-def td.ln { box-shadow: inset 3px 0 0 var(--warn); }
+.card.code tr.mark-ref td,
+.card.code tr.mark-def td { background: color-mix(in srgb, var(--warn) 9%, transparent); }
+.card.code tr.mark-def td.src { font-weight: 600; }
+.card.code tr.mark-ref:target td,
+.card.code tr.mark-def:target td { background: var(--accent-soft); }
+.card.code tr.mark-ref:target td.ln,
+.card.code tr.mark-def:target td.ln { box-shadow: inset 3px 0 0 var(--accent); }
+.markbar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 12px; padding: 8px 12px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-left: 4px solid var(--warn); border-radius: var(--radius);
+  color: var(--muted); font-size: 14px;
+}
+.markbar .mk { width: 10px; height: 10px; border-radius: 2px; background: var(--warn); }
+.markbar a[href^="/"] { font-family: var(--mono); font-weight: 600; }
+.markbar .lines { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; }
+.markbar .lines a {
+  font: 12px/1 var(--mono); padding: 3px 6px; border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent); color: var(--warn);
+}
+.markbar .lines a.def { background: var(--warn); color: var(--surface); }
+.markbar .clear { margin-left: auto; font-weight: 600; }
+.ruler {
+  position: fixed; right: 4px; top: 72px; bottom: 12px; width: 10px; z-index: 5;
+  display: flex; flex-direction: column;
+  background: color-mix(in srgb, var(--border) 45%, transparent); border-radius: 5px;
+}
+.ruler > * { flex: 1 1 0; min-height: 0; display: block; position: relative; }
+.ruler > a::before {
+  content: ""; position: absolute; left: 1px; right: 1px; top: 50%;
+  height: 4px; margin-top: -2px; border-radius: 2px;
+  background: color-mix(in srgb, var(--warn) 65%, transparent);
+}
+.ruler > a.def::before { background: var(--warn); height: 6px; margin-top: -3px; }
+.ruler > a:hover::before { background: var(--accent); }
