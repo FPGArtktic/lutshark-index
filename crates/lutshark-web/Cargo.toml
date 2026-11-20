@@ -30,8 +30,12 @@ tokio.workspace = true
 toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+axum-server.workspace = true
+rustls.workspace = true
 
 [dev-dependencies]
+rcgen.workspace = true
+tokio-rustls.workspace = true
 http-body-util.workspace = true
 tower.workspace = true
 

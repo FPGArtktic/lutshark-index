@@ -4,7 +4,7 @@
 //! Server configuration (TOML).
 
 use std::net::SocketAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use lutshark_auth::{AuthConfig, AuthError, AuthMode};
 use serde::Deserialize;
@@ -44,6 +44,8 @@ pub struct ServerConfig {
     /// Public URL of the source repository of this build. The UI links to
     /// `<source_url>/tree/<commit>` on every page (AGPL section 13).
     pub source_url: String,
+    /// Serve HTTPS instead of HTTP (`[server.tls]`).
+    pub tls: Option<TlsConfig>,
 }
 
 impl Default for ServerConfig {
@@ -51,8 +53,23 @@ impl Default for ServerConfig {
         Self {
             bind: SocketAddr::from(([127, 0, 0, 1], 8080)),
             source_url: DEFAULT_SOURCE_URL.to_owned(),
+            tls: None,
         }
     }
+}
+
+/// The `[server.tls]` section.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TlsConfig {
+    /// PEM file with the certificate chain, leaf first.
+    pub cert: PathBuf,
+    /// PEM file with the private key (PKCS#8, PKCS#1 or SEC1).
+    pub key: PathBuf,
+    /// Also accept TLS 1.2 (no post-quantum key exchange). Default:
+    /// `false`, TLS 1.3 only.
+    #[serde(default)]
+    pub allow_tls12: bool,
 }
 
 /// The whole configuration file.

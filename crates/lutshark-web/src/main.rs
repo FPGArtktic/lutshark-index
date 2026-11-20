@@ -4,7 +4,6 @@
 //! The `lutshark` command: `serve`, `check-config` and `hash-password`.
 
 use std::io::{BufRead, Write};
-use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -12,7 +11,7 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 use lutshark_auth::{AuthError, check_password_policy, hash_password};
 use lutshark_store::MemoryStore;
-use lutshark_web::{AppState, Config, ConfigError};
+use lutshark_web::{AppState, Config, ConfigError, ServeError};
 use thiserror::Error;
 
 #[derive(Parser)]
@@ -56,6 +55,8 @@ enum CliError {
         context: &'static str,
         source: std::io::Error,
     },
+    #[error(transparent)]
+    Serve(#[from] ServeError),
     #[error("empty password")]
     EmptyPassword,
 }
@@ -84,6 +85,9 @@ fn check_config(path: &Path) -> Result<(), CliError> {
     let config = Config::load(path)?;
     // Building the state also validates every password hash.
     AppState::new(&config, Arc::new(MemoryStore::new()))?;
+    if let Some(tls) = &config.server.tls {
+        lutshark_web::tls::server_config(tls).map_err(ServeError::from)?;
+    }
     for w in config.warnings() {
         eprintln!("warning: {w}");
     }
@@ -138,17 +142,14 @@ fn serve(path: &Path) -> Result<(), CliError> {
         .enable_all()
         .build()
         .map_err(io("starting runtime"))?;
-    runtime.block_on(async move {
-        let listener = tokio::net::TcpListener::bind(config.server.bind)
-            .await
-            .map_err(io("binding listen address"))?;
-        tracing::info!(addr = %config.server.bind, "listening");
-        let app = lutshark_web::router(state).into_make_service_with_connect_info::<SocketAddr>();
-        axum::serve(listener, app)
-            .with_graceful_shutdown(shutdown_signal())
-            .await
-            .map_err(io("serving"))
-    })
+    let scheme = if config.server.tls.is_some() {
+        "https (TLS 1.3, X25519MLKEM768 preferred)"
+    } else {
+        "http"
+    };
+    tracing::info!(addr = %config.server.bind, scheme, "listening");
+    runtime.block_on(lutshark_web::serve(&config, state, shutdown_signal()))?;
+    Ok(())
 }
 
 /// Resolves on Ctrl-C or SIGTERM. Handling SIGTERM matters in containers,

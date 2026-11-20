@@ -26,6 +26,8 @@
 pub mod config;
 pub mod html;
 mod routes;
+pub mod server;
+pub mod tls;
 
 use std::sync::Arc;
 
@@ -35,7 +37,8 @@ use lutshark_auth::{AuthError, Authenticator, Permission, Principal};
 use lutshark_store::IndexStore;
 use serde::Serialize;
 
-pub use config::{Config, ConfigError, ServerConfig};
+pub use config::{Config, ConfigError, ServerConfig, TlsConfig};
+pub use server::{ServeError, serve, serve_on};
 
 /// Version of this build.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

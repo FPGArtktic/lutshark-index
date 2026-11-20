@@ -12,6 +12,15 @@ bind = "127.0.0.1:8080"
 # point it at your fork if you run a modified version.
 source_url = "https://github.com/FPGArtktic/lutshark-index"
 
+# Optional: serve HTTPS directly. TLS 1.3 only; key exchange prefers the
+# hybrid post-quantum group X25519MLKEM768 and falls back to X25519, P-256
+# and P-384. Without this section the server speaks plain HTTP (for use
+# behind a TLS-terminating reverse proxy or on loopback).
+# [server.tls]
+# cert = "/etc/lutshark/tls/fullchain.pem"   # certificate chain, leaf first
+# key = "/etc/lutshark/tls/privkey.pem"      # PKCS#8, PKCS#1 or SEC1 key
+# allow_tls12 = false                        # true: also TLS 1.2 (no PQ)
+
 [auth]
 # "none": no login, every request gets anonymous_role.
 # "local": login against [[auth.users]] below.
