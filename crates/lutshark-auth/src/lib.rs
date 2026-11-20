@@ -27,8 +27,9 @@ mod password;
 mod role;
 mod session;
 mod throttle;
+mod users_file;
 
-pub use config::{AuthConfig, AuthMode, UserConfig};
+pub use config::{AuthConfig, AuthMode, UserConfig, validate_users};
 pub use password::{
     MAX_PASSWORD_BYTES, MIN_PASSWORD_CHARS, check_hash_strength, check_password_policy,
     hash_password, verify_password,
@@ -36,9 +37,12 @@ pub use password::{
 pub use role::{Permission, Role};
 pub use session::{SessionToken, Sessions};
 pub use throttle::{LoginLimitConfig, LoginThrottle};
+pub use users_file::UsersFile;
 
 use std::net::IpAddr;
-use std::time::{Duration, Instant};
+use std::path::Path;
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant, SystemTime};
 
 use thiserror::Error;
 
@@ -89,10 +93,40 @@ impl Principal {
     }
 }
 
+/// Accounts currently in effect: the configuration's own users plus the
+/// users file, and the file state they were read from.
+#[derive(Debug, Default)]
+struct UserTable {
+    users: Arc<Vec<UserConfig>>,
+    stamp: Option<FileStamp>,
+}
+
+/// Modification time, size and (on Unix) inode of the users file. The
+/// file is replaced by rename on every save, so the inode alone detects a
+/// change regardless of timestamp resolution.
+type FileStamp = (SystemTime, u64, u64);
+
+fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let m = std::fs::metadata(path).ok()?;
+    #[cfg(unix)]
+    let ino = std::os::unix::fs::MetadataExt::ino(&m);
+    #[cfg(not(unix))]
+    let ino = 0;
+    Some((m.modified().ok()?, m.len(), ino))
+}
+
+fn merged_users(config: &AuthConfig, path: &Path) -> Result<Vec<UserConfig>, AuthError> {
+    let mut all = config.users.clone();
+    all.extend(UsersFile::load(path)?.users);
+    validate_users(&all)?;
+    Ok(all)
+}
+
 /// Validated authentication setup plus the live session table.
 #[derive(Debug)]
 pub struct Authenticator {
     config: AuthConfig,
+    users: RwLock<UserTable>,
     sessions: Sessions,
     throttle: LoginThrottle,
     dummy_hash: String,
@@ -109,15 +143,70 @@ impl Authenticator {
     /// equalisation hash cannot be computed.
     pub fn new(config: AuthConfig) -> Result<Self, AuthError> {
         config.validate()?;
+        let table = match &config.users_file {
+            Some(path) => UserTable {
+                users: Arc::new(merged_users(&config, path)?),
+                stamp: file_stamp(path),
+            },
+            None => UserTable {
+                users: Arc::new(config.users.clone()),
+                stamp: None,
+            },
+        };
         let sessions = Sessions::new(Duration::from_secs(config.session_ttl_secs));
         let throttle = LoginThrottle::new(config.login_limit);
         let dummy_hash = hash_password("lutshark-timing-equaliser")?;
         Ok(Self {
             config,
+            users: RwLock::new(table),
             sessions,
             throttle,
             dummy_hash,
         })
+    }
+
+    /// The accounts in effect, after re-reading the users file if it
+    /// changed. An unreadable or invalid file is logged and the previous
+    /// accounts stay in effect.
+    fn current_users(&self) -> Result<Arc<Vec<UserConfig>>, AuthError> {
+        if let Some(path) = &self.config.users_file {
+            let stamp = file_stamp(path);
+            let stale = self.users.read().map_err(|_| AuthError::Poisoned)?.stamp != stamp;
+            if stale {
+                let mut table = self.users.write().map_err(|_| AuthError::Poisoned)?;
+                if table.stamp != stamp {
+                    match merged_users(&self.config, path) {
+                        Ok(users) => {
+                            tracing::info!(users = users.len(), "users file reloaded");
+                            table.users = Arc::new(users);
+                        }
+                        Err(e) => {
+                            tracing::error!(error = %e, "users file not reloaded; keeping previous accounts");
+                        }
+                    }
+                    table.stamp = stamp;
+                }
+            }
+        }
+        Ok(self
+            .users
+            .read()
+            .map_err(|_| AuthError::Poisoned)?
+            .users
+            .clone())
+    }
+
+    /// Names and roles of all accounts in effect.
+    ///
+    /// # Errors
+    ///
+    /// [`AuthError::Poisoned`] if the user table is unusable.
+    pub fn accounts(&self) -> Result<Vec<(String, Role)>, AuthError> {
+        Ok(self
+            .current_users()?
+            .iter()
+            .map(|u| (u.name.clone(), u.role))
+            .collect())
     }
 
     /// The configured mode.
@@ -167,7 +256,8 @@ impl Authenticator {
         if let Some(retry_after) = self.throttle.check(user, addr, Instant::now())? {
             return Err(AuthError::TooManyAttempts { retry_after });
         }
-        let found = self.config.users.iter().find(|u| u.name == user);
+        let users = self.current_users()?;
+        let found = users.iter().find(|u| u.name == user);
         // Always run one verification so that unknown users take as long
         // as known ones.
         let hash = found.map_or(self.dummy_hash.as_str(), |u| u.password_hash.as_str());
@@ -175,10 +265,13 @@ impl Authenticator {
         match found {
             Some(u) if ok => {
                 self.throttle.record_success(user)?;
-                self.sessions.create(Principal {
-                    user: Some(u.name.clone()),
-                    role: u.role,
-                })
+                self.sessions.create(
+                    Principal {
+                        user: Some(u.name.clone()),
+                        role: u.role,
+                    },
+                    u.password_hash.clone(),
+                )
             }
             _ => {
                 self.throttle.record_failure(user, addr, Instant::now())?;
@@ -189,11 +282,32 @@ impl Authenticator {
 
     /// The principal of a live session, if `token` names one.
     ///
+    /// The account is looked up again on every call: a session ends when
+    /// its user is deleted or changes password, and a role change applies
+    /// immediately.
+    ///
     /// # Errors
     ///
     /// [`AuthError::Poisoned`] if the session table is unusable.
     pub fn session(&self, token: &str) -> Result<Option<Principal>, AuthError> {
-        self.sessions.get(token)
+        let Some((principal, credential)) = self.sessions.get(token)? else {
+            return Ok(None);
+        };
+        let users = self.current_users()?;
+        let current = principal
+            .user
+            .as_deref()
+            .and_then(|name| users.iter().find(|u| u.name == name));
+        match current {
+            Some(u) if u.password_hash == credential => Ok(Some(Principal {
+                user: Some(u.name.clone()),
+                role: u.role,
+            })),
+            _ => {
+                self.sessions.remove(token)?;
+                Ok(None)
+            }
+        }
     }
 
     /// Ends the session named by `token`, if any.
@@ -277,5 +391,59 @@ mod tests {
             a.login("alice", "right", None),
             Err(AuthError::TooManyAttempts { .. })
         ));
+    }
+
+    #[test]
+    fn users_file_changes_apply_without_restart() {
+        let dir = std::env::temp_dir().join(format!("lutshark-auth-reload-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("users.toml");
+        let cfg = AuthConfig {
+            mode: AuthMode::Local,
+            users_file: Some(path.clone()),
+            ..AuthConfig::default()
+        };
+        let a = Authenticator::new(cfg).unwrap();
+        assert!(matches!(
+            a.login("alice", "first passphrase", None),
+            Err(AuthError::InvalidCredentials)
+        ));
+
+        let mut f = UsersFile::default();
+        f.users
+            .push(user("alice", "first passphrase", Role::Viewer));
+        f.save(&path).unwrap();
+        let token = a.login("alice", "first passphrase", None).unwrap();
+        assert_eq!(
+            a.session(token.as_str()).unwrap().unwrap().role,
+            Role::Viewer
+        );
+
+        // Role change applies to the live session.
+        f.get_mut("alice").unwrap().role = Role::Auditor;
+        f.save(&path).unwrap();
+        assert_eq!(
+            a.session(token.as_str()).unwrap().unwrap().role,
+            Role::Auditor
+        );
+
+        // Password change ends the session.
+        f.get_mut("alice").unwrap().password_hash = hash_password("second passphrase").unwrap();
+        f.save(&path).unwrap();
+        assert_eq!(a.session(token.as_str()).unwrap(), None);
+        let token = a.login("alice", "second passphrase", None).unwrap();
+
+        // Deleting the user ends the session.
+        f.remove("alice");
+        f.save(&path).unwrap();
+        assert_eq!(a.session(token.as_str()).unwrap(), None);
+
+        // A broken file keeps the previous accounts.
+        f.users.push(user("bob", "bob passphrase", Role::Viewer));
+        f.save(&path).unwrap();
+        assert!(a.login("bob", "bob passphrase", None).is_ok());
+        std::fs::write(&path, "not toml [[[").unwrap();
+        assert!(a.login("bob", "bob passphrase", None).is_ok());
     }
 }

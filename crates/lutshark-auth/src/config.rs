@@ -5,8 +5,9 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::path::PathBuf;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{AuthError, LoginLimitConfig, Role, check_hash_strength};
 
@@ -22,7 +23,7 @@ pub enum AuthMode {
 }
 
 /// A user of mode `local`.
-#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UserConfig {
     /// Login name.
@@ -61,7 +62,10 @@ pub struct AuthConfig {
     pub cookie_secure: bool,
     /// Limits on failed logins (`[auth.login_limit]`).
     pub login_limit: LoginLimitConfig,
-    /// Users of mode `local`.
+    /// File with further users, managed by `lutshark user` and re-read by
+    /// the server when it changes. Default: none.
+    pub users_file: Option<PathBuf>,
+    /// Users of mode `local` defined in the configuration itself.
     pub users: Vec<UserConfig>,
 }
 
@@ -74,6 +78,7 @@ impl Default for AuthConfig {
             session_ttl_secs: 8 * 60 * 60,
             cookie_secure: true,
             login_limit: LoginLimitConfig::default(),
+            users_file: None,
             users: Vec::new(),
         }
     }
@@ -103,27 +108,39 @@ impl AuthConfig {
         if self.session_ttl_secs == 0 {
             return err("session_ttl_secs must be positive".to_owned());
         }
-        if self.mode == AuthMode::Local && self.users.is_empty() {
-            return err("mode \"local\" needs at least one [[auth.users]] entry".to_owned());
+        if self.mode == AuthMode::Local && self.users.is_empty() && self.users_file.is_none() {
+            return err(
+                "mode \"local\" needs [[auth.users]] entries or auth.users_file".to_owned(),
+            );
         }
-        let mut names = BTreeSet::new();
-        for u in &self.users {
-            if u.name.trim().is_empty() {
-                return err("user name must not be empty".to_owned());
-            }
-            if !names.insert(u.name.as_str()) {
-                return err(format!("duplicate user {:?}", u.name));
-            }
-            if let Err(reason) = check_hash_strength(&u.password_hash) {
-                // Do not echo the hash.
-                return err(format!(
-                    "password_hash of user {:?} rejected: {reason}",
-                    u.name
-                ));
-            }
-        }
-        Ok(())
+        validate_users(&self.users)
     }
+}
+
+/// Checks a list of accounts: names non-empty, unique and free of control
+/// characters; hashes Argon2id with at least the minimum parameters.
+///
+/// # Errors
+///
+/// [`AuthError::Config`] naming the first offending user (never the hash).
+pub fn validate_users(users: &[UserConfig]) -> Result<(), AuthError> {
+    let err = |m: String| Err(AuthError::Config(m));
+    let mut names = BTreeSet::new();
+    for u in users {
+        if u.name.trim().is_empty() || u.name.chars().any(char::is_control) || u.name.len() > 128 {
+            return err(format!("invalid user name {:?}", u.name));
+        }
+        if !names.insert(u.name.as_str()) {
+            return err(format!("duplicate user {:?}", u.name));
+        }
+        if let Err(reason) = check_hash_strength(&u.password_hash) {
+            return err(format!(
+                "password_hash of user {:?} rejected: {reason}",
+                u.name
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -63,6 +63,36 @@ Details:
 * Unknown user names cost the same Argon2 work as known ones and produce
   the same error, so responses do not reveal which accounts exist.
 
+Accounts in a users file
+------------------------
+
+In a container the configuration belongs to the deployment while accounts
+are data. Point ``auth.users_file`` at a file in the data volume and manage
+it with ``lutshark user``:
+
+.. code-block:: toml
+
+   [auth]
+   mode = "local"
+   users_file = "/var/lib/lutshark/users.toml"
+
+.. code-block:: sh
+
+   printf '%s\n' 'a long passphrase' | lutshark user --config lutshark.toml add alice --role auditor
+   printf '%s\n' 'a new passphrase'  | lutshark user --config lutshark.toml passwd alice
+   lutshark user --config lutshark.toml set-role alice admin
+   lutshark user --config lutshark.toml del alice
+   lutshark user --config lutshark.toml list
+
+The server re-reads the file when it changes; no restart is needed.
+Deleting a user or changing a password ends that user's sessions
+immediately, and a role change applies to live sessions. If the file is
+unreadable or invalid, the server logs an error and keeps the previous
+accounts. Writes are atomic and the file is created with mode ``0600``.
+
+Users may also be listed inline as ``[[auth.users]]``; those can only be
+changed by editing the configuration. Names must be unique across both.
+
 Sessions
 --------
 

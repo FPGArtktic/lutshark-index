@@ -48,9 +48,10 @@ impl fmt::Debug for SessionToken {
     }
 }
 
-#[derive(Debug)]
 struct Session {
     principal: Principal,
+    /// Password hash at login time; the session ends when it changes.
+    credential: String,
     expires: Instant,
 }
 
@@ -85,7 +86,11 @@ impl Sessions {
     ///
     /// [`AuthError::Crypto`] if no random token can be generated,
     /// [`AuthError::Poisoned`] if the table is unusable.
-    pub fn create(&self, principal: Principal) -> Result<SessionToken, AuthError> {
+    pub fn create(
+        &self,
+        principal: Principal,
+        credential: String,
+    ) -> Result<SessionToken, AuthError> {
         let token = SessionToken::generate()?;
         let now = Instant::now();
         let mut t = self.table.lock().map_err(|_| AuthError::Poisoned)?;
@@ -94,22 +99,24 @@ impl Sessions {
             token.0.clone(),
             Session {
                 principal,
+                credential,
                 expires: now + self.ttl,
             },
         );
         Ok(token)
     }
 
-    /// The principal of a live session.
+    /// The principal of a live session and the credential it was opened
+    /// with.
     ///
     /// # Errors
     ///
     /// [`AuthError::Poisoned`] if the table is unusable.
-    pub fn get(&self, token: &str) -> Result<Option<Principal>, AuthError> {
+    pub fn get(&self, token: &str) -> Result<Option<(Principal, String)>, AuthError> {
         let now = Instant::now();
         let mut t = self.table.lock().map_err(|_| AuthError::Poisoned)?;
         match t.get(token) {
-            Some(s) if s.expires > now => Ok(Some(s.principal.clone())),
+            Some(s) if s.expires > now => Ok(Some((s.principal.clone(), s.credential.clone()))),
             Some(_) => {
                 t.remove(token);
                 Ok(None)
@@ -156,15 +163,15 @@ mod tests {
     #[test]
     fn sessions_expire() {
         let s = Sessions::new(Duration::ZERO);
-        let t = s.create(p()).unwrap();
+        let t = s.create(p(), "h".into()).unwrap();
         assert_eq!(s.get(t.as_str()).unwrap(), None);
     }
 
     #[test]
     fn live_session_is_found_until_removed() {
         let s = Sessions::new(Duration::from_secs(60));
-        let t = s.create(p()).unwrap();
-        assert_eq!(s.get(t.as_str()).unwrap(), Some(p()));
+        let t = s.create(p(), "h".into()).unwrap();
+        assert_eq!(s.get(t.as_str()).unwrap(), Some((p(), "h".into())));
         assert_eq!(s.get("nope").unwrap(), None);
         s.remove(t.as_str()).unwrap();
         assert_eq!(s.get(t.as_str()).unwrap(), None);

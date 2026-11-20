@@ -33,6 +33,11 @@ session_ttl_secs = 28800
 # testing without TLS.
 cookie_secure = true
 
+# Accounts kept outside this file (recommended in containers): managed with
+#   printf '%s\n' 'a long passphrase' | lutshark user --config <this file> add alice --role auditor
+# and re-read by the running server when they change.
+# users_file = "/var/lib/lutshark/users.toml"
+
 # Failed-login limits (mode = "local"). After max_failures_per_user
 # failures for one user name, or max_failures_per_address failures from one
 # client address, within window_secs, further attempts are refused for

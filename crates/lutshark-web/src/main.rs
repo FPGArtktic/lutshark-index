@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Mateusz Okulanis
 
-//! The `lutshark` command: `serve`, `check-config` and `hash-password`.
+//! The `lutshark` command: `serve`, `check-config`, `user`, `hash-password`
+//! and `healthcheck`.
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -9,7 +10,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
-use lutshark_auth::{AuthError, check_password_policy, hash_password};
+use lutshark_auth::{AuthError, Role, UserConfig, UsersFile, check_password_policy, hash_password};
 use lutshark_store::MemoryStore;
 use lutshark_web::{AppState, Config, ConfigError, ServeError};
 use thiserror::Error;
@@ -39,9 +40,65 @@ enum Command {
         #[arg(long)]
         config: PathBuf,
     },
+    /// Manage accounts in `auth.users_file`. Passwords are read from the
+    /// first line of stdin. A running server picks up changes without a
+    /// restart.
+    User {
+        /// Configuration file (TOML) that names `auth.users_file`.
+        #[arg(long)]
+        config: PathBuf,
+        #[command(subcommand)]
+        action: UserAction,
+    },
     /// Read a password from the first line of stdin and print its Argon2id
     /// hash for `[[auth.users]] password_hash`.
     HashPassword,
+    /// Exit 0 if the server configured in `--config` answers (for container
+    /// health checks).
+    Healthcheck {
+        /// Configuration file (TOML).
+        #[arg(long)]
+        config: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+enum UserAction {
+    /// Create an account.
+    Add {
+        /// Login name.
+        name: String,
+        /// viewer, auditor or admin.
+        #[arg(long, value_parser = parse_role)]
+        role: Role,
+    },
+    /// Set a new password (ends the user's sessions).
+    Passwd {
+        /// Login name.
+        name: String,
+    },
+    /// Change the role of an account.
+    SetRole {
+        /// Login name.
+        name: String,
+        /// viewer, auditor or admin.
+        #[arg(value_parser = parse_role)]
+        role: Role,
+    },
+    /// Delete an account (ends the user's sessions).
+    Del {
+        /// Login name.
+        name: String,
+    },
+    /// List accounts (names and roles, never hashes).
+    List,
+}
+
+fn parse_role(s: &str) -> Result<Role, String> {
+    Role::ALL
+        .into_iter()
+        .find(|r| r.as_str() == s)
+        .ok_or_else(|| format!("unknown role {s:?} (viewer, auditor, admin)"))
 }
 
 #[derive(Debug, Error)]
@@ -59,6 +116,10 @@ enum CliError {
     Serve(#[from] ServeError),
     #[error("empty password")]
     EmptyPassword,
+    #[error("{0}")]
+    Usage(String),
+    #[error("server not healthy: {0}")]
+    Unhealthy(String),
 }
 
 fn io(context: &'static str) -> impl FnOnce(std::io::Error) -> CliError {
@@ -70,7 +131,9 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::Serve { config } => serve(&config),
         Command::CheckConfig { config } => check_config(&config),
+        Command::User { config, action } => user(&config, action),
         Command::HashPassword => hash_from_stdin(),
+        Command::Healthcheck { config } => healthcheck(&config),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -83,8 +146,9 @@ fn main() -> ExitCode {
 
 fn check_config(path: &Path) -> Result<(), CliError> {
     let config = Config::load(path)?;
-    // Building the state also validates every password hash.
-    AppState::new(&config, Arc::new(MemoryStore::new()))?;
+    // Building the state also loads the users file and validates every
+    // password hash.
+    let state = AppState::new(&config, Arc::new(MemoryStore::new()))?;
     if let Some(tls) = &config.server.tls {
         lutshark_web::tls::server_config(tls).map_err(ServeError::from)?;
     }
@@ -95,12 +159,13 @@ fn check_config(path: &Path) -> Result<(), CliError> {
         "configuration OK: bind={}, auth.mode={:?}, users={}",
         config.server.bind,
         config.auth.mode,
-        config.auth.users.len()
+        state.auth.accounts()?.len()
     );
     Ok(())
 }
 
-fn hash_from_stdin() -> Result<(), CliError> {
+/// Reads a new password from the first line of stdin and hashes it.
+fn new_password_hash() -> Result<String, CliError> {
     let mut line = String::new();
     std::io::stdin()
         .lock()
@@ -111,10 +176,109 @@ fn hash_from_stdin() -> Result<(), CliError> {
         return Err(CliError::EmptyPassword);
     }
     check_password_policy(password)?;
-    let hash = hash_password(password)?;
+    Ok(hash_password(password)?)
+}
+
+fn hash_from_stdin() -> Result<(), CliError> {
+    let hash = new_password_hash()?;
     let mut out = std::io::stdout().lock();
     writeln!(out, "{hash}").map_err(io("writing hash"))?;
     Ok(())
+}
+
+fn user(config: &Path, action: UserAction) -> Result<(), CliError> {
+    let config = Config::load(config)?;
+    let path = config.auth.users_file.clone().ok_or_else(|| {
+        CliError::Usage("auth.users_file is not set in the configuration".to_owned())
+    })?;
+    let inline = |name: &str| config.auth.users.iter().any(|u| u.name == name);
+    let mut file = UsersFile::load(&path)?;
+    let missing = |name: &str| {
+        if inline(name) {
+            CliError::Usage(format!(
+                "user {name:?} is defined in the configuration file; edit it there"
+            ))
+        } else {
+            CliError::Usage(format!("no such user {name:?}"))
+        }
+    };
+    match action {
+        UserAction::List => {
+            let mut out = std::io::stdout().lock();
+            for u in &config.auth.users {
+                writeln!(out, "{}\t{}\t(configuration)", u.name, u.role).map_err(io("writing"))?;
+            }
+            for u in &file.users {
+                writeln!(out, "{}\t{}", u.name, u.role).map_err(io("writing"))?;
+            }
+            return Ok(());
+        }
+        UserAction::Add { name, role } => {
+            if inline(&name) || file.get(&name).is_some() {
+                return Err(CliError::Usage(format!("user {name:?} already exists")));
+            }
+            let password_hash = new_password_hash()?;
+            file.users.push(UserConfig {
+                name,
+                password_hash,
+                role,
+            });
+        }
+        UserAction::Passwd { name } => {
+            let hash = new_password_hash()?;
+            file.get_mut(&name)
+                .ok_or_else(|| missing(&name))?
+                .password_hash = hash;
+        }
+        UserAction::SetRole { name, role } => {
+            file.get_mut(&name).ok_or_else(|| missing(&name))?.role = role;
+        }
+        UserAction::Del { name } => {
+            if !file.remove(&name) {
+                return Err(missing(&name));
+            }
+        }
+    }
+    file.save(&path)?;
+    eprintln!("saved {}", path.display());
+    Ok(())
+}
+
+fn healthcheck(config: &Path) -> Result<(), CliError> {
+    use std::io::Read as _;
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
+    use std::time::Duration;
+
+    let config = Config::load(config)?;
+    let mut addr = config.server.bind;
+    if addr.ip().is_unspecified() {
+        let lo = match addr.ip() {
+            IpAddr::V4(_) => IpAddr::V4(Ipv4Addr::LOCALHOST),
+            IpAddr::V6(_) => IpAddr::V6(Ipv6Addr::LOCALHOST),
+        };
+        addr = SocketAddr::new(lo, addr.port());
+    }
+    let timeout = Duration::from_secs(3);
+    let mut s = TcpStream::connect_timeout(&addr, timeout)
+        .map_err(|e| CliError::Unhealthy(format!("connect {addr}: {e}")))?;
+    if config.server.tls.is_some() {
+        // Accepting the connection is enough; a TLS client here would need
+        // the server's trust anchors.
+        return Ok(());
+    }
+    s.set_read_timeout(Some(timeout)).map_err(io("socket"))?;
+    s.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .map_err(|e| CliError::Unhealthy(e.to_string()))?;
+    let mut resp = String::new();
+    s.read_to_string(&mut resp)
+        .map_err(|e| CliError::Unhealthy(e.to_string()))?;
+    if resp.starts_with("HTTP/1.1 200") && resp.ends_with("ok") {
+        Ok(())
+    } else {
+        Err(CliError::Unhealthy(
+            resp.lines().next().unwrap_or("no response").to_owned(),
+        ))
+    }
 }
 
 fn init_tracing() {
