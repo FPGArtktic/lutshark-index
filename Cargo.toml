@@ -8,6 +8,7 @@ members = [
   "crates/lutshark-hdl-verilog",
   "crates/lutshark-hdl-vhdl",
   "crates/lutshark-tcl",
+  "crates/lutshark-store",
 ]
 
 [workspace.package]
