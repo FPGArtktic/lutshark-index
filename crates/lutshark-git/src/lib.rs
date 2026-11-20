@@ -189,6 +189,13 @@ pub enum VersionKind {
     },
     /// A tag (lightweight or annotated), peeled to its commit.
     Tag,
+    /// A local branch (`main`) or remote-tracking branch (`origin/dev`).
+    Branch,
+    /// A single commit, addressed by its full id.
+    Commit {
+        /// First line of the commit message.
+        summary: String,
+    },
 }
 
 /// A browsable version of a project.
@@ -333,6 +340,71 @@ impl GitRepo {
         }
         tags.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| b.name.cmp(&a.name)));
         out.extend(tags);
+
+        let mut branches = Vec::new();
+        let local = platform.local_branches().map_err(git)?;
+        let remote = platform.remote_branches().map_err(git)?;
+        for r in local.chain(remote) {
+            let Ok(mut r) = r else { continue };
+            let name = r.name().shorten().to_str_lossy().into_owned();
+            let taken = out.iter().any(|v: &Version| v.name == name);
+            if name.ends_with("/HEAD") || taken || name.chars().any(char::is_control) {
+                continue;
+            }
+            let Ok(commit) = r.peel_to_commit() else {
+                continue;
+            };
+            branches.push(Version {
+                name,
+                commit: commit_id(commit.id)?,
+                time: commit.time().map_or(0, |t| t.seconds),
+                kind: VersionKind::Branch,
+            });
+        }
+        branches.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| a.name.cmp(&b.name)));
+        out.extend(branches);
+        Ok(out)
+    }
+
+    fn commit_version(c: &gix::Commit<'_>) -> Result<Version, GitError> {
+        let summary = c
+            .message_raw_sloppy()
+            .lines()
+            .next()
+            .map(|l| l.to_str_lossy().into_owned())
+            .unwrap_or_default();
+        Ok(Version {
+            name: c.id.to_string(),
+            commit: commit_id(c.id)?,
+            time: c.time().map_or(0, |t| t.seconds),
+            kind: VersionKind::Commit { summary },
+        })
+    }
+
+    /// The last `limit` commits reachable from `HEAD` along first parents,
+    /// newest first.
+    ///
+    /// # Errors
+    ///
+    /// [`GitError::Git`] if objects cannot be read.
+    pub fn history(&self, limit: usize) -> Result<Vec<Version>, GitError> {
+        let repo = self.repo.to_thread_local();
+        let Ok(mut c) = repo.head_commit() else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::new();
+        while out.len() < limit {
+            out.push(Self::commit_version(&c)?);
+            let Some(parent) = c.parent_ids().next() else {
+                break;
+            };
+            // In a shallow clone the parent object is missing: history
+            // simply ends there.
+            let Ok(next) = repo.find_commit(parent.detach()) else {
+                break;
+            };
+            c = next;
+        }
         Ok(out)
     }
 
@@ -342,10 +414,17 @@ impl GitRepo {
     ///
     /// [`GitError::UnknownVersion`] if there is no such version.
     pub fn resolve(&self, version: &str) -> Result<Version, GitError> {
-        self.versions()?
-            .into_iter()
-            .find(|v| v.name == version)
-            .ok_or_else(|| GitError::UnknownVersion(version.to_owned()))
+        if let Some(v) = self.versions()?.into_iter().find(|v| v.name == version) {
+            return Ok(v);
+        }
+        // A full commit id.
+        if let Ok(id) = CommitId::new(version) {
+            let repo = self.repo.to_thread_local();
+            if let Ok(c) = repo.find_commit(object_id(&id)?) {
+                return Self::commit_version(&c);
+            }
+        }
+        Err(GitError::UnknownVersion(version.to_owned()))
     }
 
     fn tree_at<'r>(
@@ -635,6 +714,13 @@ mod tests {
             gix::refs::transaction::PreviousValue::MustNotExist,
         )
         .unwrap();
+        repo.reference(
+            "refs/heads/old",
+            c1,
+            gix::refs::transaction::PreviousValue::MustNotExist,
+            "test",
+        )
+        .unwrap();
         Fixture {
             dir,
             first: CommitId::new(c1.to_string()).unwrap(),
@@ -664,7 +750,15 @@ mod tests {
         let r = GitRepo::open(&f.dir.join("demo.git"), Limits::default()).unwrap();
         let v = r.versions().unwrap();
         let names: Vec<_> = v.iter().map(|v| v.name.as_str()).collect();
-        assert_eq!(names, ["latest", "v2.0", "v1.0"]);
+        assert_eq!(names, ["latest", "v2.0", "v1.0", "main", "old"]);
+        assert_eq!(v[3].kind, VersionKind::Branch);
+        let history = r.history(10).unwrap();
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0].commit, f.second);
+        assert!(matches!(&history[1].kind, VersionKind::Commit { summary } if summary == "first"));
+        let by_id = r.resolve(f.first.as_str()).unwrap();
+        assert_eq!(by_id.commit, f.first);
+        assert!(r.resolve(&"0".repeat(40)).is_err());
         assert_eq!(v[0].commit, f.second);
         assert!(matches!(&v[0].kind, VersionKind::Latest { branch: Some(b) } if b == "main"));
         assert_eq!(r.resolve("v1.0").unwrap().commit, f.first);

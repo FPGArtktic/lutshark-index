@@ -10,7 +10,7 @@ use lutshark_model::{
     CommitId, CoverageReport, FrontendOutput, Reference, ReferenceTarget, Symbol, SymbolId,
 };
 
-use crate::{IndexStore, StoreError};
+use crate::{Identifier, IndexStore, StoreError};
 
 #[derive(Debug, Default)]
 struct Inner {
@@ -120,6 +120,33 @@ impl IndexStore for MemoryStore {
                     .flat_map(|o| &o.references)
                     .filter(|r| matches!(&r.target, ReferenceTarget::Symbol { id: t } if t == id)),
             )
+        })
+    }
+
+    fn identifier(&self, commit: &CommitId, name: &str) -> Result<Identifier, StoreError> {
+        let key = name.trim_start_matches('\\').to_ascii_lowercase();
+        let same = |n: &str| n.trim_start_matches('\\').eq_ignore_ascii_case(&key);
+        self.with_snapshot(commit, |snap| {
+            let mut definitions: Vec<Symbol> = snap
+                .values()
+                .flat_map(|o| &o.symbols)
+                .filter(|s| same(&s.name))
+                .cloned()
+                .collect();
+            definitions.sort_by(|a, b| a.location.cmp(&b.location));
+            let ids: std::collections::BTreeSet<&SymbolId> =
+                definitions.iter().map(|s| &s.id).collect();
+            let references =
+                sorted_refs(snap.values().flat_map(|o| &o.references).filter(
+                    |r| match &r.target {
+                        ReferenceTarget::Symbol { id } => ids.contains(id),
+                        ReferenceTarget::Unresolved { name } => same(name),
+                    },
+                ));
+            Identifier {
+                definitions,
+                references,
+            }
         })
     }
 
@@ -274,6 +301,19 @@ mod tests {
         assert_eq!(s.latest_commit().unwrap(), Some(c2.clone()));
         assert_eq!(s.coverage(&c1).unwrap().entries.len(), 2);
         assert_eq!(s.coverage(&c2).unwrap().entries.len(), 1);
+    }
+
+    #[test]
+    fn identifier_lookup_is_case_insensitive() {
+        let s = MemoryStore::new();
+        let c = commit(1);
+        s.put(output("fe", &c)).unwrap();
+        let clk = s.identifier(&c, "CLK").unwrap();
+        assert_eq!(clk.definitions.len(), 1);
+        assert_eq!(clk.references.len(), 2);
+        let q = s.identifier(&c, "*q*").unwrap();
+        assert_eq!(q.definitions.len(), 0);
+        assert_eq!(q.references.len(), 1, "unresolved by name");
     }
 
     #[test]

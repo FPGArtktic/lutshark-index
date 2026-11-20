@@ -22,6 +22,7 @@ lutshark-auth.workspace = true
 lutshark-git.workspace = true
 lutshark-hdl-verilog.workspace = true
 lutshark-hdl-vhdl.workspace = true
+lutshark-lexical.workspace = true
 lutshark-model.workspace = true
 lutshark-store.workspace = true
 axum.workspace = true

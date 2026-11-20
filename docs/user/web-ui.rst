@@ -57,6 +57,23 @@ line 42. Files are always shown as plain text; binary files are not shown.
 
    A file with linkable line numbers.
 
+Every identifier in a file is a link. Its page lists where the name is
+declared and every file and line that mentions it, in the version you are
+looking at; switching the version keeps you on the same identifier. Line
+numbers in the reference list are coloured by confidence: solid for
+``heuristic`` (exactly one declaration fits), dashed for ``unresolved``
+(none or several fit; hover for the reason), highlighted for
+instantiations. These links come from a lexical index (ADR-0005): they are
+leads, not proofs. In SDC/QSF files names are only *mentioned*; which pin
+constrains which port is decided by the Tcl sandbox, not by text matching.
+
+Code is coloured by syntax for Verilog/SystemVerilog, VHDL and Tcl-based
+files (SDC, QSF, QIP, ``_hw.tcl``).
+
+The version selector lists ``latest``, local and remote branches, tags and
+the most recent commits; any commit can also be opened by its full id in
+the URL and is indexed when first needed.
+
 Auditors also get a *Coverage of this version* link that lists what the
 indexer did with every file of that commit.
 

@@ -28,6 +28,16 @@ use lutshark_model::{
 };
 use thiserror::Error;
 
+/// Everything known about one identifier in one commit.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Identifier {
+    /// Declarations with that name, sorted by location.
+    pub definitions: Vec<Symbol>,
+    /// References to those declarations, or unresolved references written
+    /// with that name, sorted by location.
+    pub references: Vec<Reference>,
+}
+
 /// Failure of a store operation.
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -98,6 +108,14 @@ pub trait IndexStore: Send + Sync {
     /// [`StoreError::UnknownCommit`] if `commit` is not indexed.
     fn references_to(&self, commit: &CommitId, id: &SymbolId)
     -> Result<Vec<Reference>, StoreError>;
+
+    /// Declarations and references for `name` in `commit`. Matching is
+    /// case-insensitive (VHDL names are), the spelling is kept.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::UnknownCommit`] if `commit` is not indexed.
+    fn identifier(&self, commit: &CommitId, name: &str) -> Result<Identifier, StoreError>;
 
     /// All unresolved references in `commit`, sorted by location.
     ///

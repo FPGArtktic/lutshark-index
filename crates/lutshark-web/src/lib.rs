@@ -132,7 +132,10 @@ impl AppState {
 /// The frontends of this build.
 #[must_use]
 pub fn default_frontends() -> Vec<Arc<dyn Frontend>> {
+    // The lexical index takes every HDL and Tcl-based file it understands;
+    // the semantic frontends will be put first once they exist.
     vec![
+        Arc::new(lutshark_lexical::LexicalFrontend::new()),
         Arc::new(lutshark_hdl_verilog::VerilogFrontend::new()),
         Arc::new(lutshark_hdl_vhdl::VhdlFrontend::new()),
     ]

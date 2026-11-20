@@ -41,6 +41,10 @@ pub(crate) fn router(state: AppState) -> Router {
             "/p/{project}/{version}/source/{*path}",
             get(browse::source_path),
         )
+        .route(
+            "/p/{project}/{version}/ident/{name}",
+            get(browse::ident_page),
+        )
         .route("/about", get(about_page))
         .route("/login", get(login_page).post(login_submit))
         .route("/logout", post(logout))

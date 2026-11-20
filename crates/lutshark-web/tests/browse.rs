@@ -175,7 +175,11 @@ async fn browse_directories_files_and_versions() {
     assert_eq!(status, StatusCode::OK);
     assert!(root.contains("href=\"/p/demo/latest/source/rtl\""));
     assert!(root.contains("README"));
-    assert!(root.contains("<option value=\"v1.0\""));
+    // Version panel: latest, the branch and the tag, plus recent commits,
+    // each linking to the same page in that version.
+    assert!(root.contains("href=\"/p/demo/v1.0/source/\""));
+    assert!(root.contains("<h3>Branches<span class=\"count\">1</span></h3>"));
+    assert!(root.contains("<h3>Recent commits<span class=\"count\">2</span></h3>"));
 
     let (_, _, old_root) = get(&app, "/p/demo/v1.0/source/").await;
     assert!(!old_root.contains("README"));
@@ -186,9 +190,13 @@ async fn browse_directories_files_and_versions() {
     assert!(file.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     assert!(!file.contains("<script>"));
     assert!(file.contains(">verilog<"));
+    // Syntax colouring and identifier links.
+    assert!(file.contains("<span class=\"kw\">module</span>"));
+    assert!(file.contains("href=\"/p/demo/v1.0/ident/clk\""));
 
     let (_, _, latest) = get(&app, "/p/demo/latest/source/rtl/top.v").await;
-    assert!(latest.contains("output led"));
+    assert!(latest.contains("<span class=\"kw\">output</span>"));
+    assert!(latest.contains(">led</a>"));
 }
 
 #[tokio::test]
@@ -236,13 +244,47 @@ async fn every_file_with_a_known_language_is_covered() {
         .collect();
     entries.sort();
     // README has no known language and is not part of the index; top.v
-    // goes to the Verilog stub, top.sdc has no frontend yet.
+    // and top.sdc get the lexical index only, and say so.
     assert_eq!(entries.len(), 2);
-    assert!(entries[0].0 == "rtl/top.v" && entries[0].1.contains("not implemented"));
-    assert!(entries[1].0 == "top.sdc" && entries[1].1 == "no frontend for sdc");
+    assert!(entries[0].0 == "rtl/top.v" && entries[0].1.contains("lexical index only"));
+    assert!(entries[1].0 == "top.sdc" && entries[1].1.contains("no constraint semantics"));
 
     let (status, _, body) = get(&app, &format!("/api/v1/coverage?commit={latest}")).await;
     assert_eq!(status, StatusCode::OK);
     let v: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(v["summary"]["skipped"], 2);
+    assert_eq!(v["summary"]["partial"], 2);
+}
+
+#[tokio::test]
+async fn identifier_page_lists_definitions_and_references() {
+    let (app, _) = app("ident", Role::Viewer);
+    let (status, _, body) = get(&app, "/p/demo/latest/ident/clk").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("Defined in"));
+    assert!(body.contains("rtl/top.v:1"), "port declaration");
+    assert!(body.contains("top.sdc"), "mentioned in the SDC");
+    assert!(body.contains("class=\"ref "));
+    // Unknown names give an honest empty page, not an error.
+    let (status, _, body) = get(&app, "/p/demo/latest/ident/nothing_here").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("No declaration found."));
+}
+
+#[tokio::test]
+async fn any_commit_can_be_browsed_and_is_indexed_on_demand() {
+    let (app, store) = app("commit", Role::Viewer);
+    let before = store.commits().unwrap().len();
+    let (_, _, root) = get(&app, "/p/demo/latest/source/").await;
+    // The first commit is listed under Recent commits by its full id.
+    let first = root
+        .split("href=\"/p/demo/")
+        .filter_map(|s| s.split('/').next())
+        .find(|v| v.len() == 40)
+        .unwrap()
+        .to_owned();
+    let (status, _, _) = get(&app, &format!("/p/demo/{first}/source/rtl/top.v")).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = get(&app, &format!("/p/demo/{first}/ident/top")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(store.commits().unwrap().len() >= before);
 }

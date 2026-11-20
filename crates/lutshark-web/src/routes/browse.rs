@@ -17,10 +17,11 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use lutshark_auth::{Permission, Principal};
 use lutshark_git::{EntryKind, GitError, Version, VersionKind};
-use lutshark_model::{Language, RepoPath};
+use lutshark_lexical::TokKind;
+use lutshark_model::{Confidence, Language, RepoPath};
 use serde::Deserialize;
 
-use super::{chrome, empty_state, page_denied, url_encode};
+use super::{chrome, empty_state, enum_name, page_denied, url_encode};
 use crate::catalog::{ProjectInfo, language_name};
 use crate::html::{Nav, escape, icon, page, svg};
 use crate::{AppState, access};
@@ -58,8 +59,104 @@ fn version_label(v: &Version) -> String {
             format!("latest ({b} @ {})", v.commit.short())
         }
         VersionKind::Latest { branch: None } => format!("latest (@ {})", v.commit.short()),
-        VersionKind::Tag => format!("{} @ {}", v.name, v.commit.short()),
+        VersionKind::Tag | VersionKind::Branch => format!("{} @ {}", v.name, v.commit.short()),
+        VersionKind::Commit { .. } => v.commit.short().to_owned(),
     }
+}
+
+/// Dropdown with every version of the project (no JavaScript: a
+/// `<details>` element). `target` maps a version name to the URL of the
+/// current page in that version.
+fn version_panel(info: &ProjectInfo, current: &Version, target: &dyn Fn(&str) -> String) -> String {
+    let item = |v: &Version, ico: &str, label: &str, sub: Option<&str>| {
+        let here = v.name == current.name;
+        let sub = sub.map_or(String::new(), |t| {
+            format!("<span class=\"vsub\">{}</span>", escape(t))
+        });
+        format!(
+            "<a class=\"vitem{cur}\" href=\"{href}\">{ico}<span class=\"vtext\"><span class=\"vname\">{label}</span>{sub}</span>\
+             <span class=\"vside\"><code class=\"hash\">{hash}</code><span class=\"vdate\">{date}</span></span>{check}</a>",
+            cur = if here { " current" } else { "" },
+            href = escape(&target(&v.name)),
+            ico = svg(ico),
+            label = escape(label),
+            hash = v.commit.short(),
+            date = date(v.time),
+            check = if here {
+                svg(icon::CHECK)
+            } else {
+                String::new()
+            },
+        )
+    };
+    let section = |title: &str, items: Vec<String>| {
+        if items.is_empty() {
+            return String::new();
+        }
+        format!(
+            "<div class=\"vsection\"><h3>{title}<span class=\"count\">{}</span></h3>{}</div>",
+            items.len(),
+            items.concat()
+        )
+    };
+    let of = |pred: &dyn Fn(&Version) -> bool| -> Vec<&Version> {
+        info.versions.iter().filter(|v| pred(v)).collect()
+    };
+    let latest: Vec<String> = of(&|v| matches!(v.kind, VersionKind::Latest { .. }))
+        .into_iter()
+        .map(|v| {
+            let sub = match &v.kind {
+                VersionKind::Latest { branch: Some(b) } => format!("HEAD of {b}"),
+                _ => "HEAD".to_owned(),
+            };
+            item(v, icon::COMMIT, "latest", Some(&sub))
+        })
+        .collect();
+    let local: Vec<String> = of(&|v| v.kind == VersionKind::Branch && !v.name.contains('/'))
+        .into_iter()
+        .map(|v| item(v, icon::BRANCH, &v.name, None))
+        .collect();
+    let remote: Vec<String> = of(&|v| v.kind == VersionKind::Branch && v.name.contains('/'))
+        .into_iter()
+        .map(|v| item(v, icon::REMOTE, &v.name, None))
+        .collect();
+    let tags: Vec<String> = of(&|v| v.kind == VersionKind::Tag)
+        .into_iter()
+        .map(|v| item(v, icon::TAG, &v.name, None))
+        .collect();
+    let commits: Vec<String> = info
+        .history
+        .iter()
+        .map(|v| {
+            let summary = match &v.kind {
+                VersionKind::Commit { summary } => summary.as_str(),
+                _ => "",
+            };
+            let title = if summary.is_empty() {
+                v.commit.short()
+            } else {
+                summary
+            };
+            item(v, icon::COMMIT, title, None)
+        })
+        .collect();
+    let current_icon = match current.kind {
+        VersionKind::Tag => icon::TAG,
+        VersionKind::Branch => icon::BRANCH,
+        _ => icon::COMMIT,
+    };
+    format!(
+        "<details class=\"versions\"><summary>{ico}<span class=\"vlabel\">{label}</span></summary>\
+         <div class=\"panel\"><div class=\"phead\">Switch version<span>same page, other version</span></div>\
+         {latest}{local}{remote}{tags}{commits}</div></details>",
+        ico = svg(current_icon),
+        label = escape(&version_label(current)),
+        latest = section("Latest", latest),
+        local = section("Branches", local),
+        remote = section("Remote branches", remote),
+        tags = section("Tags", tags),
+        commits = section("Recent commits", commits),
+    )
 }
 
 /// HTML of the project list (shared by `/projects` and the start page).
@@ -211,7 +308,7 @@ async fn source(
             &format!("No project \"{project}\"."),
         );
     };
-    let Some(v) = info.version(&version).cloned() else {
+    let Some(v) = info.version(&version) else {
         return not_found(
             &state,
             &headers,
@@ -271,7 +368,7 @@ async fn source(
     };
     let content = match view {
         View::Dir(entries) => render_dir(&info.name, &v.name, path.as_ref(), &entries),
-        View::File(bytes) => render_file(path.as_ref(), &bytes),
+        View::File(bytes) => render_file(&info.name, &v.name, path.as_ref(), &bytes),
     };
     render(
         &state,
@@ -300,16 +397,10 @@ fn render(
     let mut c = chrome(state, headers, Nav::Projects, &here);
     c.principal = Some(principal);
 
-    let mut options = String::new();
-    for ver in &info.versions {
-        let _ = write!(
-            options,
-            "<option value=\"{val}\"{sel}>{label}</option>",
-            val = escape(&ver.name),
-            sel = if ver.name == v.name { " selected" } else { "" },
-            label = escape(&version_label(ver)),
-        );
-    }
+    let panel = version_panel(info, v, &|name| match path {
+        Some(p) => path_url(&info.name, name, p.as_str()),
+        None => version_url(&info.name, name),
+    });
     let mut crumbs = format!(
         "<a href=\"{}\">{}</a>",
         escape(&version_url(&info.name, &v.name)),
@@ -339,15 +430,8 @@ fn render(
         String::new()
     };
     let body = format!(
-        "<div class=\"toolbar\"><h1 class=\"crumbs\">{crumbs}</h1>\
-         <form class=\"version\" method=\"get\" action=\"/p/{proj}/switch\">{tag}\
-         <select name=\"v\" aria-label=\"Version\">{options}</select>\
-         <input type=\"hidden\" name=\"path\" value=\"{path}\">\
-         <button class=\"btn\" type=\"submit\">Go</button></form>{coverage}</div>\
+        "<div class=\"toolbar\"><h1 class=\"crumbs\">{crumbs}</h1>{panel}{coverage}</div>\
          <p class=\"subtitle\">Commit <code>{commit}</code> &middot; {date}</p>{content}",
-        proj = escape(&url_encode(&info.name)),
-        tag = svg(icon::TAG),
-        path = escape(path.map_or("", RepoPath::as_str)),
         commit = escape(v.commit.as_str()),
         date = date(v.time),
     );
@@ -431,9 +515,67 @@ fn render_dir(
     s
 }
 
-fn render_file(path: Option<&RepoPath>, bytes: &[u8]) -> String {
-    let lang = path
-        .and_then(Language::from_path)
+fn ident_url(project: &str, version: &str, name: &str) -> String {
+    format!(
+        "/p/{}/{}/ident/{}",
+        url_encode(project),
+        url_encode(version),
+        url_encode(name)
+    )
+}
+
+/// Source lines as HTML: syntax classes from the lexical lexers and every
+/// identifier linked to its identifier page. Unsupported languages are
+/// shown as plain escaped text.
+fn code_lines(lang: Option<Language>, text: &str, link: &dyn Fn(&str) -> String) -> Vec<String> {
+    let Some(toks) = lang.and_then(|l| lutshark_lexical::highlight(l, text)) else {
+        return text
+            .split('\n')
+            .map(|l| escape(l.trim_end_matches('\r')))
+            .collect();
+    };
+    let mut lines = vec![String::new()];
+    for t in toks {
+        let class = match t.kind {
+            TokKind::Ident => "id",
+            TokKind::Keyword => "kw",
+            TokKind::Directive => "dr",
+            TokKind::Comment => "cm",
+            TokKind::Str => "st",
+            TokKind::Number => "nu",
+            TokKind::Punct | TokKind::Space => "",
+        };
+        for (k, seg) in t.text(text).split('\n').enumerate() {
+            if k > 0 {
+                lines.push(String::new());
+            }
+            let seg = seg.trim_end_matches('\r');
+            if seg.is_empty() {
+                continue;
+            }
+            let Some(cur) = lines.last_mut() else {
+                continue;
+            };
+            if class == "id" {
+                let _ = write!(
+                    cur,
+                    "<a class=\"id\" href=\"{}\">{}</a>",
+                    escape(&link(seg)),
+                    escape(seg)
+                );
+            } else if class.is_empty() {
+                cur.push_str(&escape(seg));
+            } else {
+                let _ = write!(cur, "<span class=\"{class}\">{}</span>", escape(seg));
+            }
+        }
+    }
+    lines
+}
+
+fn render_file(project: &str, version: &str, path: Option<&RepoPath>, bytes: &[u8]) -> String {
+    let language = path.and_then(Language::from_path);
+    let lang = language
         .map(|l| format!("<span class=\"badge\">{}</span>", escape(&language_name(l))))
         .unwrap_or_default();
     let size = format!(
@@ -448,9 +590,9 @@ fn render_file(path: Option<&RepoPath>, bytes: &[u8]) -> String {
     }
     let text = String::from_utf8_lossy(bytes);
     let lossy = matches!(text, std::borrow::Cow::Owned(_));
-    let lines: Vec<&str> = text.split('\n').collect();
+    let lines = code_lines(language, &text, &|name| ident_url(project, version, name));
     let count = if text.ends_with('\n') {
-        lines.len() - 1
+        lines.len().saturating_sub(1)
     } else {
         lines.len()
     };
@@ -468,12 +610,185 @@ fn render_file(path: Option<&RepoPath>, bytes: &[u8]) -> String {
         let n = i + 1;
         let _ = write!(
             s,
-            "<tr id=\"L{n}\"><td class=\"ln\"><a href=\"#L{n}\">{n}</a></td><td class=\"src\">{}</td></tr>",
-            escape(line.trim_end_matches('\r'))
+            "<tr id=\"L{n}\"><td class=\"ln\"><a href=\"#L{n}\">{n}</a></td><td class=\"src\">{line}</td></tr>"
         );
     }
     s.push_str("</tbody></table></div>");
     s
+}
+
+pub(super) async fn ident_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((project, version, name)): Path<(String, String, String)>,
+) -> Response {
+    let principal = match access(&state, &headers, Some(Permission::Browse)) {
+        Ok(p) => p,
+        Err(d) => return page_denied(&state, &headers, &d),
+    };
+    let Some(info) = state.catalog.project(&project) else {
+        return not_found(
+            &state,
+            &headers,
+            &principal,
+            &format!("No project \"{project}\"."),
+        );
+    };
+    let Some(v) = info.version(&version) else {
+        return not_found(
+            &state,
+            &headers,
+            &principal,
+            &format!("Project \"{project}\" has no version \"{version}\"."),
+        );
+    };
+    let requested = name.clone();
+    // Versions outside the indexed set are indexed on first use.
+    let (st, inf, commit) = (state.clone(), Arc::clone(&info), v.commit.clone());
+    let indexed = tokio::task::spawn_blocking(move || {
+        crate::catalog::index_commit(
+            &inf.repo,
+            &commit,
+            st.store.as_ref(),
+            st.frontends.as_slice(),
+        )
+        .and_then(|_| {
+            st.store
+                .identifier(&commit, &name)
+                .map_err(|e| e.to_string())
+        })
+    })
+    .await;
+    let ident = match indexed {
+        Ok(Ok(i)) => i,
+        Ok(Err(e)) => {
+            tracing::error!(error = %e, "identifier lookup failed");
+            return page_denied(&state, &headers, &crate::Denied::Internal);
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "identifier task failed");
+            return page_denied(&state, &headers, &crate::Denied::Internal);
+        }
+    };
+    // Prefer the spelling of the declaration (VHDL is case-insensitive).
+    let shown = ident
+        .definitions
+        .first()
+        .map_or(requested, |d| d.name.clone());
+    render_ident(&state, &headers, &principal, &info, &v, &shown, &ident)
+}
+
+#[allow(clippy::too_many_arguments)] // page context plus the result
+fn render_ident(
+    state: &AppState,
+    headers: &HeaderMap,
+    principal: &Principal,
+    info: &ProjectInfo,
+    v: &Version,
+    shown: &str,
+    ident: &lutshark_store::Identifier,
+) -> Response {
+    let here = ident_url(&info.name, &v.name, shown);
+    let mut c = chrome(state, headers, Nav::Projects, &here);
+    c.principal = Some(principal);
+    let panel = version_panel(info, v, &|ver| ident_url(&info.name, ver, shown));
+    let src = |path: &str, line: u32| format!("{}#L{line}", path_url(&info.name, &v.name, path));
+
+    let mut defs = String::new();
+    if ident.definitions.is_empty() {
+        defs.push_str(&empty_state(icon::SYMBOL, "No declaration found."));
+    } else {
+        defs.push_str("<ul class=\"card list\">");
+        for d in &ident.definitions {
+            let kind = enum_name(&d.kind);
+            let _ = write!(
+                defs,
+                "<li><span class=\"tile\">{ico}</span><span><a class=\"name\" href=\"{href}\">{loc}</a></span>\
+                 <span class=\"meta\"><span class=\"badge\">{kind}</span><span class=\"badge\">{lang}</span></span></li>",
+                ico = svg(super::symbol_icon(&kind)),
+                href = escape(&src(d.location.path.as_str(), d.location.start.line())),
+                loc = escape(&format!("{}:{}", d.location.path, d.location.start.line())),
+                kind = escape(&kind),
+                lang = escape(&enum_name(&d.language)),
+            );
+        }
+        defs.push_str("</ul>");
+    }
+
+    let mut by_file: std::collections::BTreeMap<&str, Vec<&lutshark_model::Reference>> =
+        std::collections::BTreeMap::new();
+    for r in &ident.references {
+        by_file.entry(r.location.path.as_str()).or_default().push(r);
+    }
+    let mut refs = String::new();
+    if by_file.is_empty() {
+        refs.push_str(&empty_state(icon::SEARCH, "Not referenced anywhere."));
+    } else {
+        refs.push_str("<ul class=\"card list refs\">");
+        for (path, rs) in &by_file {
+            let _ = write!(
+                refs,
+                "<li><span class=\"tile\">{}</span><span><a class=\"name\" href=\"{}\">{}</a><br><span class=\"lines\">",
+                svg(icon::FILE),
+                escape(&path_url(&info.name, &v.name, path)),
+                escape(path)
+            );
+            // One link per line; a line counts as an instantiation if any
+            // mention on it is one, and as resolved if any mention is.
+            let mut lines: std::collections::BTreeMap<u32, (bool, Confidence, Vec<String>)> =
+                std::collections::BTreeMap::new();
+            for r in rs {
+                let e = lines.entry(r.location.start.line()).or_insert((
+                    false,
+                    Confidence::Unresolved,
+                    Vec::new(),
+                ));
+                e.0 |= r.kind == lutshark_model::ReferenceKind::Instantiation;
+                e.1 = e.1.max(r.confidence);
+                let kind = enum_name(&r.kind);
+                e.2.push(match &r.detail {
+                    Some(d) => format!("{kind}, {}: {d}", r.confidence),
+                    None => format!("{kind}, {}", r.confidence),
+                });
+            }
+            for (line, (inst, conf, titles)) in &lines {
+                let _ = write!(
+                    refs,
+                    "<a class=\"ref {}{}\" href=\"{}\" title=\"{}\">{line}</a>",
+                    conf.as_str(),
+                    if *inst { " instantiation" } else { "" },
+                    escape(&src(path, *line)),
+                    escape(&titles.join("; "))
+                );
+            }
+            let _ = write!(
+                refs,
+                "</span></span><span class=\"meta\"><span class=\"badge\">{}</span></span></li>",
+                rs.len()
+            );
+        }
+        refs.push_str("</ul>");
+    }
+    let body = format!(
+        "<div class=\"toolbar\"><h1 class=\"crumbs\"><a href=\"{root}\">{proj}</a> <span class=\"sep\">/</span> \
+         <span class=\"identname\">{name}</span></h1>{panel}</div>\
+         <p class=\"subtitle\">{nd} declaration{pd} &middot; {nr} reference{pr} &middot; lexical index: links are \
+         <span class=\"ref heuristic\">heuristic</span> or <span class=\"ref unresolved\">unresolved</span>, \
+         <span class=\"ref heuristic instantiation\">instantiations</span> are marked</p>\
+         <h2 class=\"section\">Defined in</h2>{defs}<h2 class=\"section\">Referenced in</h2>{refs}",
+        root = escape(&version_url(&info.name, &v.name)),
+        proj = escape(&info.name),
+        name = escape(shown),
+        nd = ident.definitions.len(),
+        pd = if ident.definitions.len() == 1 {
+            ""
+        } else {
+            "s"
+        },
+        nr = ident.references.len(),
+        pr = if ident.references.len() == 1 { "" } else { "s" },
+    );
+    Html(page(shown, &c, &body)).into_response()
 }
 
 #[cfg(test)]
@@ -501,10 +816,10 @@ mod tests {
 
     #[test]
     fn file_view_escapes_and_numbers_lines() {
-        let html = render_file(None, b"<script>\nx\n");
+        let html = render_file("p", "latest", None, b"<script>\nx\n");
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains("id=\"L2\""));
         assert!(!html.contains("id=\"L3\""));
-        assert!(render_file(None, b"a\0b").contains("Binary file"));
+        assert!(render_file("p", "latest", None, b"a\0b").contains("Binary file"));
     }
 }

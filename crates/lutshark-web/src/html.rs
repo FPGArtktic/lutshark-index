@@ -20,6 +20,22 @@ use crate::About;
 /// The stylesheet served at `/static/style.css`.
 pub const STYLESHEET: &str = include_str!("../static/style.css");
 
+/// Short content hash of [`STYLESHEET`], used in its URL so that browsers
+/// fetch a changed stylesheet immediately while caching it otherwise.
+#[must_use]
+pub fn stylesheet_version() -> &'static str {
+    static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    VERSION.get_or_init(|| {
+        // FNV-1a, 64 bit: not cryptographic, only a cache key.
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in STYLESHEET.bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        format!("{h:016x}")
+    })
+}
+
 /// Name of the theme preference cookie.
 pub const THEME_COOKIE: &str = "lutshark_theme";
 
@@ -149,6 +165,16 @@ pub mod icon {
     /// Git branch / tag.
     pub const TAG: &str =
         "<path d=\"M3 12V4h8l10 10-8 8z\"/><circle cx=\"7.5\" cy=\"8.5\" r=\"1.2\"/>";
+    /// Git branch.
+    pub const BRANCH: &str = "<circle cx=\"6\" cy=\"5\" r=\"2\"/><circle cx=\"6\" cy=\"19\" r=\"2\"/><circle cx=\"18\" cy=\"7\" r=\"2\"/><path d=\"M6 7v10M18 9c0 5-6 4-11 8\"/>";
+    /// Git commit.
+    pub const COMMIT: &str =
+        "<circle cx=\"12\" cy=\"12\" r=\"3.5\"/><path d=\"M2 12h6.5M15.5 12H22\"/>";
+    /// Check mark.
+    pub const CHECK: &str = "<path d=\"M5 12.5l4.5 4.5L19 7.5\"/>";
+    /// Remote / cloud.
+    pub const REMOTE: &str =
+        "<path d=\"M7 18h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.1 9.2 4.5 4.5 0 0 0 7 18z\"/>";
     /// Log out arrow.
     pub const LOGOUT: &str = "<path d=\"M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10\"/>";
 }
@@ -272,12 +298,14 @@ pub fn page(title: &str, chrome: &Chrome<'_>, body: &str) -> String {
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <meta name=\"color-scheme\" content=\"light dark\">\
          <title>{title} · lutshark-index</title>\
-         <link rel=\"stylesheet\" href=\"/static/style.css\"></head>\
+         <link rel=\"stylesheet\" href=\"/static/style.css?v={rev}\"></head>\
          <body>{top}<div class=\"{layout}\">{side}<main>{body}{footer}</main></div></body></html>\n",
         title = escape(title),
         top = top_bar(chrome),
         side = sidebar(chrome),
         footer = footer(chrome.about),
+        // Cache busting: the URL changes whenever the stylesheet does.
+        rev = stylesheet_version(),
     )
 }
 

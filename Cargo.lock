@@ -1612,6 +1612,7 @@ dependencies = [
  "lutshark-git",
  "lutshark-hdl-verilog",
  "lutshark-hdl-vhdl",
+ "lutshark-lexical",
  "lutshark-model",
  "lutshark-store",
  "rcgen",

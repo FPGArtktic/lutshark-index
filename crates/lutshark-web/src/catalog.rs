@@ -74,17 +74,28 @@ pub struct ProjectInfo {
     pub name: String,
     /// Opened repository.
     pub repo: GitRepo,
-    /// `latest` first, then tags, newest first.
+    /// `latest` first, then tags and branches, newest first.
     pub versions: Vec<Version>,
+    /// Recent commits of `latest` (first-parent history), newest first.
+    pub history: Vec<Version>,
 }
 
 impl ProjectInfo {
-    /// The version with this name.
+    /// The version with this name: `latest`, a tag, a branch or a full
+    /// commit id. Looks into the repository for commits not listed.
     #[must_use]
-    pub fn version(&self, name: &str) -> Option<&Version> {
-        self.versions.iter().find(|v| v.name == name)
+    pub fn version(&self, name: &str) -> Option<Version> {
+        self.versions
+            .iter()
+            .chain(&self.history)
+            .find(|v| v.name == name)
+            .cloned()
+            .or_else(|| self.repo.resolve(name).ok())
     }
 }
+
+/// Number of recent commits offered in the version selector.
+const HISTORY: usize = 30;
 
 /// What the last scan found.
 #[derive(Debug, Clone, Default)]
@@ -174,10 +185,12 @@ impl Catalog {
                     continue;
                 }
             };
+            let history = repo.history(HISTORY).unwrap_or_default();
             let info = ProjectInfo {
                 name: project.name.clone(),
                 repo,
                 versions,
+                history,
             };
             for v in info.versions.iter().take(config.max_versions) {
                 match index_commit(&info.repo, &v.commit, store, frontends) {
@@ -255,10 +268,16 @@ pub fn index_commit(
         let out = fe.index(&input).map_err(|e| e.to_string())?;
         let issues = out.validate(&input);
         if !issues.is_empty() {
+            let first: Vec<String> = issues
+                .iter()
+                .take(3)
+                .map(|i| serde_json::to_string(i).unwrap_or_default())
+                .collect();
             return Err(format!(
-                "frontend {} broke {} model invariant(s)",
+                "frontend {} broke {} model invariant(s), first: {}",
                 fe.info().name,
-                issues.len()
+                issues.len(),
+                first.join("; ")
             ));
         }
         outputs.push(out);
