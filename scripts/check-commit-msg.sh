@@ -12,6 +12,12 @@ set -euo pipefail
 
 SUBSYSTEMS='model|hdl-verilog|hdl-vhdl|tcl|store|auth|web|docs|ci|build|container'
 
+# Published commits whose Fixes: trailer is known to be wrong. History is
+# never rewritten, so they are listed here with the correct reference.
+#   1aebcd5 ("container: install cargo-about with its cli feature") says
+#   66d86d70e8cc; the fixed commit is 66d86d71d609.
+KNOWN_BAD_FIXES='1aebcd5'
+
 if [[ $# -ne 1 ]]; then
     echo "usage: $0 <commit> | <base>..<head> | --all" >&2
     exit 2
@@ -54,9 +60,20 @@ check_one() {
     if ! printf '%s\n' "${lines[@]}" | grep -qxF "Signed-off-by: $author"; then
         err "missing 'Signed-off-by: $author' (use git commit -s)"
     fi
+    local sha want have
     while IFS= read -r line; do
-        [[ "$line" =~ ^Fixes:\ [0-9a-f]{12}\ \(\".+\"\)$ ]] \
-            || err "malformed trailer '$line' (want: Fixes: <12-char sha> (\"subject\"))"
+        if [[ ! "$line" =~ ^Fixes:\ ([0-9a-f]{12})\ \(\"(.+)\"\)$ ]]; then
+            err "malformed trailer '$line' (want: Fixes: <12-char sha> (\"subject\"))"
+            continue
+        fi
+        sha=${BASH_REMATCH[1]}
+        want=${BASH_REMATCH[2]}
+        [[ " $KNOWN_BAD_FIXES " == *" ${c:0:7} "* ]] && continue
+        if ! have=$(git log -1 --format=%s "$sha^{commit}" 2>/dev/null); then
+            err "Fixes: $sha does not name a commit in this repository"
+        elif [[ "$have" != "$want" ]]; then
+            err "Fixes: $sha has subject '$have', trailer says '$want'"
+        fi
     done < <(printf '%s\n' "${lines[@]}" | grep '^Fixes:' || true)
 
     return "$bad"
