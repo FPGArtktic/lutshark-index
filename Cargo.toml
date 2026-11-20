@@ -5,6 +5,8 @@
 resolver = "3"
 members = [
   "crates/lutshark-model",
+  "crates/lutshark-hdl-verilog",
+  "crates/lutshark-hdl-vhdl",
 ]
 
 [workspace.package]
@@ -20,6 +22,7 @@ publish = false
 # Internal crates are added here as soon as another crate depends on
 # them. The dependency direction is strictly downward:
 # web -> {auth, store, frontends, tcl} -> model.
+lutshark-model = { path = "crates/lutshark-model" }
 
 # External crates. Every addition is justified in its commit message and
 # must pass `cargo deny check`.
