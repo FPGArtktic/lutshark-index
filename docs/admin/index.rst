@@ -11,4 +11,5 @@ Administration
    authentication
    tls
    container
+   upgrading
    third-party

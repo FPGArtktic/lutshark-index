@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+#
+# Run:      docker compose up -d        (or: podman compose up -d)
+# Accounts: printf '%s\n' 'a long passphrase' | docker compose exec -T lutshark \
+#             lutshark user --config /etc/lutshark/lutshark.toml add admin --role admin
+# Upgrade:  docker compose pull && docker compose up -d
+# See docs/admin/upgrading.rst. All state is in the volumes below; the
+# container itself can be replaced at any time.
+
+services:
+  lutshark:
+    image: ghcr.io/fpgartktic/lutshark-index:latest
+    build: .
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./deploy/lutshark.toml:/etc/lutshark/lutshark.toml:ro,Z
+      - lutshark-data:/var/lib/lutshark:Z
+      - ./repos:/srv/lutshark/repos:ro,Z
+      # - ./deploy/tls:/etc/lutshark/tls:ro,Z
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/lutshark", "healthcheck", "--config", "/etc/lutshark/lutshark.toml"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  lutshark-data:

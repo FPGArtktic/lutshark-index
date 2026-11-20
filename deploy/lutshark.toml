@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+#
+# Configuration for compose.yaml. Accounts live in the data volume
+# (users_file) so that upgrading the image never touches them.
+
+[server]
+bind = "0.0.0.0:8080"
+source_url = "https://github.com/FPGArtktic/lutshark-index"
+
+# Serve HTTPS directly (mount ./deploy/tls in compose.yaml):
+# [server.tls]
+# cert = "/etc/lutshark/tls/fullchain.pem"
+# key = "/etc/lutshark/tls/privkey.pem"
+
+[auth]
+mode = "local"
+users_file = "/var/lib/lutshark/users.toml"
+# Browsers only send Secure cookies over HTTPS (or to localhost). Keep this
+# true with [server.tls] or a TLS proxy; set false only for plain-HTTP tests.
+cookie_secure = true

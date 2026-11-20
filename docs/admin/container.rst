@@ -14,7 +14,7 @@ Building
 
 .. code-block:: sh
 
-   podman build -t lutshark-index \
+   podman build --format docker -t lutshark-index \
        --build-arg LUTSHARK_BUILD_COMMIT="$(git rev-parse HEAD)" .
 
 ``LUTSHARK_BUILD_COMMIT`` is embedded in the binary and shown in the page

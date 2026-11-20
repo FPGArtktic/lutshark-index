@@ -103,3 +103,6 @@ F:	.gitignore
 F:	.editorconfig
 F:	about.toml
 F:	about.hbs
+F:	compose.yaml
+F:	deploy/
+F:	repos/

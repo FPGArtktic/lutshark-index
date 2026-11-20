@@ -28,6 +28,9 @@ RUN cargo build --release --locked -p lutshark-web
 RUN cargo install --locked --features cli cargo-about \
  && cargo about generate --fail -o THIRD-PARTY-NOTICES.html about.hbs
 
+# Mount points for the volumes, owned by the runtime user (uid 65532).
+RUN mkdir -p /out/var/lib/lutshark /out/srv/lutshark/repos
+
 # ---- runtime stage ---------------------------------------------------------
 # Distroless: glibc and libgcc only, no shell, no package manager.
 FROM gcr.io/distroless/cc-debian12:nonroot
@@ -36,10 +39,27 @@ COPY --from=build /src/target/release/lutshark /usr/local/bin/lutshark
 COPY --from=build /src/LICENSE /src/NOTICE /src/COMMERCIAL.md \
      /src/THIRD-PARTY-NOTICES.html /usr/share/doc/lutshark/
 COPY --from=build /src/config/container.toml /etc/lutshark/lutshark.toml
+COPY --from=build --chown=65532:65532 /out/var/lib/lutshark /var/lib/lutshark
+COPY --from=build --chown=65532:65532 /out/srv/lutshark /srv/lutshark
 
-# Unprivileged user of the distroless image (uid 65532). The server writes
-# nothing to disk, so the root file system can be mounted read-only.
+ARG LUTSHARK_BUILD_COMMIT=unknown
+LABEL org.opencontainers.image.title="lutshark-index" \
+      org.opencontainers.image.description="Source-level cross-referencer for Quartus FPGA projects" \
+      org.opencontainers.image.source="https://github.com/FPGArtktic/lutshark-index" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.revision="${LUTSHARK_BUILD_COMMIT}"
+
+# State lives only in volumes; the image itself is replaceable:
+#   /etc/lutshark/lutshark.toml  configuration (mount read-only)
+#   /var/lib/lutshark            data: users file, index (read-write)
+#   /srv/lutshark/repos          git repositories to index (read-only)
+VOLUME ["/var/lib/lutshark"]
+
+# Unprivileged user of the distroless image (uid 65532). The root file
+# system can be mounted read-only.
 USER nonroot:nonroot
 EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["/usr/local/bin/lutshark", "healthcheck", "--config", "/etc/lutshark/lutshark.toml"]
 ENTRYPOINT ["/usr/local/bin/lutshark"]
 CMD ["serve", "--config", "/etc/lutshark/lutshark.toml"]
