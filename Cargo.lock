@@ -1615,6 +1615,7 @@ dependencies = [
  "lutshark-lexical",
  "lutshark-model",
  "lutshark-store",
+ "lutshark-tcl",
  "pulldown-cmark",
  "rcgen",
  "rustls",

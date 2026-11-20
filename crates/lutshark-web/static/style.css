@@ -558,6 +558,7 @@ a.ref, span.ref {
 }
 a.ref:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
 .ref.unresolved { border-style: dashed; color: var(--muted); }
+.ref.resolved, .ref.exact { border-color: var(--ok); color: var(--ok); font-weight: 650; }
 .ref.instantiation { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 
 /* ----- Markdown ---------------------------------------------------- */
@@ -701,3 +702,15 @@ code.hash-pill {
   background: var(--surface-2); border: 1px solid var(--border);
   font-size: .78rem; color: var(--muted);
 }
+
+/* ----- evaluated Tcl ----------------------------------------------- */
+
+.card.code.evaluated tr.srcline td { padding-top: 8px; border-top: 1px solid var(--border); }
+.card.code.evaluated tr:first-child td { border-top: 0; }
+.card.code.evaluated tr.exp td.src { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 28px; }
+.card.code.evaluated tr.exp.cmd td.src { background: var(--accent-soft); }
+.card.code.evaluated tr.exp.query td.src { color: var(--muted); }
+.card.code.evaluated tr.exp.unknown td.src { color: var(--warn); }
+.card.code.evaluated tr.exp.error td.src { color: var(--bad); }
+.card.code.evaluated .arrow { color: var(--muted); margin-right: 8px; }
+.card.code.evaluated a.via { margin-left: 10px; font-size: .78rem; color: var(--muted); font-family: var(--sans); }

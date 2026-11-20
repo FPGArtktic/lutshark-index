@@ -315,10 +315,135 @@ pub fn index_commit(
         }
     }
     outputs.push(leftover);
+    link_constraints(&mut outputs);
     for out in outputs {
         store.put(out).map_err(|e| e.to_string())?;
     }
     Ok(true)
+}
+
+/// Links names in Tcl constraint references (`[get_ports clk]`, `-to
+/// led[0]`) to ports of the top-level entity named by the QSF
+/// (`TOP_LEVEL_ENTITY`).
+///
+/// * Top-level entity known and exactly one port of it with that name:
+///   `resolved`.
+/// * No top-level entity known, but exactly one port with that name in the
+///   whole commit: `heuristic`.
+/// * Otherwise the reference stays `unresolved` and its detail says why.
+///
+/// Patterns with wildcards or hierarchy (`*`, `?`, `|`) are left as they
+/// are. The `TOP_LEVEL_ENTITY` references themselves are linked to the
+/// module or entity when exactly one has that name.
+#[allow(clippy::too_many_lines)] // collect symbols, then link, in one pass
+fn link_constraints(outputs: &mut [FrontendOutput]) {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use lutshark_model::{Confidence, ReferenceKind, ReferenceTarget, SymbolId, SymbolKind};
+
+    let key = |s: &str| s.to_ascii_lowercase();
+    let tcl = lutshark_tcl::TclFrontend::new().info().name;
+    let mut tops: BTreeSet<String> = BTreeSet::new();
+    for o in outputs.iter().filter(|o| o.frontend.name == tcl) {
+        for r in &o.references {
+            if r.detail.as_deref() == Some(lutshark_tcl::TOP_LEVEL_DETAIL)
+                && let ReferenceTarget::Unresolved { name } = &r.target
+            {
+                tops.insert(key(name));
+            }
+        }
+    }
+    let mut units: BTreeMap<String, Vec<(SymbolId, String)>> = BTreeMap::new();
+    let mut top_ports: BTreeMap<String, Vec<(SymbolId, String)>> = BTreeMap::new();
+    let mut all_ports: BTreeMap<String, Vec<SymbolId>> = BTreeMap::new();
+    let symbols: Vec<_> = outputs.iter().flat_map(|o| o.symbols.iter()).collect();
+    let top_ids: BTreeSet<&SymbolId> = symbols
+        .iter()
+        .filter(|s| matches!(s.kind, SymbolKind::Module | SymbolKind::Entity))
+        .filter(|s| tops.contains(&key(&s.name)))
+        .map(|s| &s.id)
+        .collect();
+    for s in &symbols {
+        match s.kind {
+            SymbolKind::Module | SymbolKind::Entity => units
+                .entry(key(&s.name))
+                .or_default()
+                .push((s.id.clone(), s.name.clone())),
+            SymbolKind::Port => {
+                all_ports
+                    .entry(key(&s.name))
+                    .or_default()
+                    .push(s.id.clone());
+                if let Some(parent) = s.parent.as_ref().filter(|p| top_ids.contains(p)) {
+                    let top = symbols
+                        .iter()
+                        .find(|u| &u.id == parent)
+                        .map_or_else(String::new, |u| u.name.clone());
+                    top_ports
+                        .entry(key(&s.name))
+                        .or_default()
+                        .push((s.id.clone(), top));
+                }
+            }
+            _ => {}
+        }
+    }
+    for o in outputs.iter_mut().filter(|o| o.frontend.name == tcl) {
+        for r in &mut o.references {
+            let ReferenceTarget::Unresolved { name } = &r.target else {
+                continue;
+            };
+            let name = name.clone();
+            let detail = r.detail.clone().unwrap_or_default();
+            if r.kind == ReferenceKind::Use && detail == lutshark_tcl::TOP_LEVEL_DETAIL {
+                if let Some([(id, _)]) = units.get(&key(&name)).map(Vec::as_slice) {
+                    r.target = ReferenceTarget::Symbol { id: id.clone() };
+                    r.confidence = Confidence::Resolved;
+                }
+                continue;
+            }
+            if r.kind != ReferenceKind::Constraint || name.contains(['*', '?', '|']) {
+                continue;
+            }
+            let (target, confidence, note) = if tops.is_empty() {
+                match all_ports.get(&key(&name)).map(Vec::as_slice) {
+                    Some([id]) => (
+                        Some(id.clone()),
+                        Confidence::Heuristic,
+                        "only port with this name; no TOP_LEVEL_ENTITY known".to_owned(),
+                    ),
+                    _ => (
+                        None,
+                        Confidence::Unresolved,
+                        "no TOP_LEVEL_ENTITY known".to_owned(),
+                    ),
+                }
+            } else {
+                match top_ports.get(&key(&name)).map(Vec::as_slice) {
+                    Some([(id, top)]) => (
+                        Some(id.clone()),
+                        Confidence::Resolved,
+                        format!("port of top-level entity {top}"),
+                    ),
+                    Some(many) if many.len() > 1 => (
+                        None,
+                        Confidence::Unresolved,
+                        format!("{} top-level ports match", many.len()),
+                    ),
+                    _ => (
+                        None,
+                        Confidence::Unresolved,
+                        "no top-level port with this name".to_owned(),
+                    ),
+                }
+            };
+            if let Some(id) = target {
+                r.target = ReferenceTarget::Symbol { id };
+                r.confidence = confidence;
+            }
+            r.detail = Some(format!("{detail} \u{2014} {note}"));
+        }
+    }
 }
 
 /// Lowercase language name as used in JSON.

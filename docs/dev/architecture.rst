@@ -37,7 +37,14 @@ Data flow
    ``check_consistency``.
 4. The web server answers queries for a named commit (default: the latest).
 
-Steps 1 and 2 are not wired together yet; frontends are stubs.
+Frontends in order: ``tcl`` (SDC, QSF, QIP, ``_hw.tcl`` evaluated in the
+sandbox; constraint references), ``lexical`` (HDL and other Tcl;
+declarations and name references, ADR-0005), then the semantic HDL stubs.
+Each file goes to the first frontend that accepts it. After all frontends
+ran, the indexer links names in constraint references to ports of the
+``TOP_LEVEL_ENTITY`` named by the QSF (``resolved``), or to the only port
+of that name (``heuristic``); otherwise they stay ``unresolved`` with the
+reason in the detail.
 
 Invariants
 ----------

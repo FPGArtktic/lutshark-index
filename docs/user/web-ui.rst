@@ -64,8 +64,25 @@ numbers in the reference list are coloured by confidence: solid for
 ``heuristic`` (exactly one declaration fits), dashed for ``unresolved``
 (none or several fit; hover for the reason), highlighted for
 instantiations. These links come from a lexical index (ADR-0005): they are
-leads, not proofs. In SDC/QSF files names are only *mentioned*; which pin
-constrains which port is decided by the Tcl sandbox, not by text matching.
+leads, not proofs. Constraints from SDC/QSF files come from the Tcl
+sandbox instead (see below) and can be ``resolved``.
+
+SDC, QSF, QIP and ``_hw.tcl`` files are executed in the Tcl sandbox
+(ADR-0002, ADR-0006). Their *Evaluated (Tcl sandbox)* tab shows, under
+every source line that did something, the Quartus commands exactly as
+Quartus would see them: variables substituted (``$clk_period`` becomes
+``16.000``), ``foreach``/``for`` loops unrolled into one command per port,
+calls from procs marked with their call site, unknown commands (never
+executed) and Tcl errors. Every port, pin or net those commands name
+becomes a *constraint* reference on the identifier page:
+
+* ``resolved`` (green) when the QSF names the top-level entity
+  (``TOP_LEVEL_ENTITY``) and exactly one of its ports has that name;
+* ``heuristic`` when no top-level entity is known but exactly one port in
+  the whole version has that name;
+* ``unresolved`` otherwise (several matches, wildcards such as
+  ``key[*]``/``*sync*``, or hierarchical paths); the reason is shown when
+  hovering the line number.
 
 Code is coloured by syntax for Verilog/SystemVerilog, VHDL and Tcl-based
 files (SDC, QSF, QIP, ``_hw.tcl``).

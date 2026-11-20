@@ -246,15 +246,20 @@ async fn every_file_with_a_known_language_is_covered() {
         .collect();
     entries.sort();
     // README has no known language and is not part of the index; top.v
-    // and top.sdc get the lexical index only, and say so.
+    // gets the lexical index only and says so; top.sdc is evaluated in the
+    // Tcl sandbox without unknown commands or errors.
     assert_eq!(entries.len(), 2);
     assert!(entries[0].0 == "rtl/top.v" && entries[0].1.contains("lexical index only"));
-    assert!(entries[1].0 == "top.sdc" && entries[1].1.contains("no constraint semantics"));
+    assert!(
+        entries[1].0 == "top.sdc" && entries[1].1.is_empty(),
+        "{entries:?}"
+    );
 
     let (status, _, body) = get(&app, &format!("/api/v1/coverage?commit={latest}")).await;
     assert_eq!(status, StatusCode::OK);
     let v: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(v["summary"]["partial"], 2);
+    assert_eq!(v["summary"]["partial"], 1);
+    assert_eq!(v["summary"]["indexed"], 1);
 }
 
 #[tokio::test]
@@ -346,5 +351,36 @@ async fn compare_shows_commit_messages_and_authors() {
     assert!(
         !file.contains("Commits that changed this file"),
         "top.sdc did not change"
+    );
+}
+
+#[tokio::test]
+async fn sdc_is_evaluated_and_linked_to_the_port() {
+    let (app, store) = app("tcl", Role::Viewer);
+    let (status, _, body) = get(&app, "/p/demo/latest/source/top.sdc?view=evaluated").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("Evaluated (Tcl sandbox)"));
+    assert!(body.contains("1 command recorded"), "{body}");
+    assert!(body.contains("tr class=\"exp cmd\""));
+    // Without a QSF naming the top-level entity, the only port `clk` is a
+    // heuristic link, and the reference says why.
+    let latest = store.latest_commit().unwrap().unwrap();
+    let ident = store.identifier(&latest, "clk").unwrap();
+    let from_sdc: Vec<_> = ident
+        .references
+        .iter()
+        .filter(|r| r.location.path.as_str() == "top.sdc")
+        .collect();
+    assert_eq!(from_sdc.len(), 1);
+    assert_eq!(
+        from_sdc[0].confidence,
+        lutshark_model::Confidence::Heuristic
+    );
+    assert!(
+        from_sdc[0]
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains("no TOP_LEVEL_ENTITY known")
     );
 }

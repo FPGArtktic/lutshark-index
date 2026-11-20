@@ -33,6 +33,7 @@ lutshark-store = { path = "crates/lutshark-store" }
 lutshark-auth = { path = "crates/lutshark-auth" }
 lutshark-git = { path = "crates/lutshark-git" }
 lutshark-lexical = { path = "crates/lutshark-lexical" }
+lutshark-tcl = { path = "crates/lutshark-tcl" }
 lutshark-hdl-verilog = { path = "crates/lutshark-hdl-verilog" }
 lutshark-hdl-vhdl = { path = "crates/lutshark-hdl-vhdl" }
 
