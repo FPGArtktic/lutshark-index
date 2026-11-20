@@ -5,7 +5,9 @@
 //!
 //! Markdown in indexed repositories is hostile input. The renderer:
 //!
-//! * shows raw HTML blocks and inline HTML as text, never as markup;
+//! * shows raw HTML blocks and inline HTML as text, never as markup, except
+//!   HTML comments, which are dropped as on GitHub (the Source view still
+//!   shows them);
 //! * keeps only `http(s)`, `mailto` and in-page (`#...`) links, and rewrites
 //!   relative links to the source browser of the same version; any other
 //!   scheme (`javascript:`, `data:`, `file:` ...) drops the link and keeps
@@ -80,6 +82,30 @@ fn safe_url(dest: &str, links: &Links<'_>) -> Option<String> {
     Some(format!("{}{frag}", (links.to_url)(&path)))
 }
 
+/// Removes HTML comments from a piece of raw HTML. `open` carries an
+/// unterminated comment over to the next piece (pulldown-cmark reports an
+/// HTML block line by line).
+fn strip_comments(mut html: &str, open: &mut bool) -> String {
+    let mut out = String::new();
+    loop {
+        if *open {
+            let Some(end) = html.find("-->") else {
+                return out;
+            };
+            html = &html[end + 3..];
+            *open = false;
+        } else {
+            let Some(start) = html.find("<!--") else {
+                out.push_str(html);
+                return out;
+            };
+            out.push_str(&html[..start]);
+            html = &html[start + 4..];
+            *open = true;
+        }
+    }
+}
+
 /// Renders Markdown to safe HTML.
 #[must_use]
 pub fn render(source: &str, links: &Links<'_>) -> String {
@@ -91,9 +117,17 @@ pub fn render(source: &str, links: &Links<'_>) -> String {
         | Options::ENABLE_GFM;
     let mut dropped_links = 0usize;
     let mut in_image = false;
+    let mut in_comment = false;
     let events = Parser::new_ext(source, opts).filter_map(|ev| match ev {
-        // Raw HTML is shown as text.
-        Event::Html(h) | Event::InlineHtml(h) => Some(Event::Text(h)),
+        // Raw HTML is shown as text; comments are dropped.
+        Event::Html(h) | Event::InlineHtml(h) => {
+            let text = strip_comments(&h, &mut in_comment);
+            if text.trim().is_empty() {
+                None
+            } else {
+                Some(Event::Text(CowStr::from(text)))
+            }
+        }
         Event::Start(Tag::Link {
             link_type,
             dest_url,
@@ -217,6 +251,17 @@ mod tests {
         assert!(!h.contains("<script"));
         assert!(!h.contains("<img"));
         assert!(h.contains("&lt;script&gt;"));
+    }
+
+    #[test]
+    fn html_comments_are_dropped_but_other_html_stays_text() {
+        let h = r(
+            "<!-- SPDX-License-Identifier: X -->\n<!--\nmulti\nline -->\n\n# T\n\na <!-- c --> <b>x</b>\n",
+        );
+        assert!(!h.contains("SPDX"), "{h}");
+        assert!(!h.contains("multi"), "{h}");
+        assert!(!h.contains("&lt;!--"), "{h}");
+        assert!(h.contains("&lt;b&gt;x&lt;/b&gt;"), "{h}");
     }
 
     #[test]

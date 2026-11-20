@@ -613,6 +613,7 @@ article.markdown blockquote {
 }
 article.markdown table { border-collapse: collapse; display: block; overflow-x: auto; }
 article.markdown th, article.markdown td { padding: 6px 12px; border: 1px solid var(--border); }
+article.markdown td code, article.markdown th code { white-space: nowrap; }
 article.markdown th { background: var(--surface-2); }
 article.markdown img { display: none; }
 article.markdown hr { border: 0; border-top: 1px solid var(--border); }
