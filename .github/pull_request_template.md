@@ -34,6 +34,6 @@
 ## Licensing
 
 - [ ] Every commit has `Signed-off-by:` (DCO 1.1)
-- [ ] I have signed the CLA (`CLA.md`), or I am a maintainer
+- [ ] I have signed the CLA (`CLA.md`), or I am the copyright holder
 - [ ] New dependencies are justified in the commit message and pass
       `cargo deny check`

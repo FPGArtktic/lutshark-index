@@ -25,10 +25,21 @@ analysis.
 
 ## Status
 
-Early bootstrap. The data model, frontend boundary, web server and
-authentication exist; the HDL frontends and the Tcl sandbox are stubs
-that report every input file as skipped. No real Quartus project has
-been indexed yet.
+Early bootstrap. In place:
+
+- data model and frontend boundary with confidence levels, provenance
+  and per-file coverage reports;
+- web UI (day/night themes, no JavaScript, strict CSP) and JSON API
+  under `/api/v1/`;
+- authentication: anonymous mode or local users with Argon2id hashes
+  (RFC 9106 parameters), server-side sessions, role-based permissions
+  and failed-login lockouts;
+- HTTPS with TLS 1.3 and hybrid post-quantum key exchange
+  (X25519MLKEM768) via rustls and aws-lc-rs;
+- container image (distroless, non-root, read-only root file system).
+
+The HDL frontends and the Tcl sandbox are stubs that report every input
+file as skipped. No real Quartus project has been indexed yet.
 
 ## Quick start
 
@@ -36,9 +47,19 @@ been indexed yet.
 cargo run -p lutshark-web -- serve --config config/lutshark.example.toml
 ```
 
-Then open <http://127.0.0.1:8080/>. See the documentation in `docs/`
-(published on Read the Docs) for configuration, authentication and the
-container image.
+Then open <http://127.0.0.1:8080/>. Validate a configuration with
+`lutshark check-config --config <file>`; create a password hash with
+`printf '%s\n' 'a long passphrase' | lutshark hash-password`.
+
+Documentation (Sphinx, published on Read the Docs) lives in `docs/`:
+user guide, administration (configuration, authentication, HTTPS,
+container), developer guide, contribution process and ADRs. Build it
+locally with:
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
+.venv/bin/sphinx-build -W -b html docs docs/_build/html
+```
 
 ## Licence
 

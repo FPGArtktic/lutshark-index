@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-FileCopyrightText: 2026 Mateusz Okulanis */
+
+/* Match the lutshark web UI: fonts, rounded cards, flat accents. Colours
+   come from html_theme_options in conf.py (the same values as
+   crates/lutshark-web/static/style.css). */
+
+:root {
+  --font-stack: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, "Noto Sans", sans-serif;
+  --font-stack--monospace: ui-monospace, "JetBrains Mono", "Cascadia Code", "Fira Code", Menlo, Consolas, monospace;
+}
+
+.sidebar-brand-text { font-weight: 650; letter-spacing: .01em; }
+
+.sidebar-tree .current-page > .reference,
+.sidebar-tree .reference.current {
+  border-radius: 8px;
+}
+
+div.highlight, pre { border-radius: 10px; }
+
+.admonition, table.docutils { border-radius: 10px; overflow: hidden; }
+
+table.docutils th {
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  font-size: .85em;
+}
+
+code.literal { border-radius: 6px; }

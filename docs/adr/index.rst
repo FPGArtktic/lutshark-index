@@ -1,0 +1,16 @@
+.. SPDX-License-Identifier: AGPL-3.0-only
+.. SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+
+Architecture decision records
+=============================
+
+Significant decisions are recorded as ADRs, numbered in order. Status is
+``proposed``, ``accepted`` or ``superseded``.
+
+.. toctree::
+   :maxdepth: 1
+
+   0001-record-architecture-decisions
+   0002-tcl-sandbox-execution
+   0003-systemverilog-backend
+   0004-tls-post-quantum

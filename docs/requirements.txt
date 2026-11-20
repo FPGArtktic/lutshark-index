@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+# Documentation toolchain only; not part of any shipped artifact.
+sphinx>=8,<10
+furo>=2024.8.6

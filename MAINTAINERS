@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+#
+# List of maintainers and reviewers of lutshark-index, in the format of
+# the Linux kernel MAINTAINERS file. See docs/process/maintainers.rst.
+#
+# Descriptions of section entries:
+#
+#	M: Maintainer: FullName <address@domain>. Reviews, approves and
+#	   merges changes to the subsystem.
+#	R: Designated reviewer: FullName <address@domain>. Asked to review
+#	   every change to the subsystem.
+#	L: Where the subsystem is discussed (issue tracker).
+#	S: Status, one of the following:
+#	   Supported:	Someone is actually paid to look after this.
+#	   Maintained:	Someone actually looks after it.
+#	   Odd Fixes:	It has a maintainer but they don't have time to do
+#			much other than throw the odd patch in.
+#	   Orphan:	No current maintainer.
+#	   Obsolete:	Old code. Something tagged obsolete generally means
+#			it has been replaced by a better system and you
+#			should be using that.
+#	F: Files and directories, relative to the repository root. A
+#	   trailing slash matches the directory and everything below it;
+#	   wildcards are allowed and "*" also matches "/".
+#
+# The copyright holder for commercial licensing (COMMERCIAL.md, CLA.md)
+# is the M: of LUTSHARK MODEL.
+#
+# Changes need approval from at least one M: of every affected entry;
+# TCL SANDBOX and AUTHENTICATION need two approvals
+# (docs/process/review.rst).
+
+LUTSHARK MODEL
+M:	Mateusz Okulanis <FPGArtktic@outlook.com>
+L:	https://github.com/FPGArtktic/lutshark-index/issues
+S:	Maintained
+F:	crates/lutshark-model/
+
+VERILOG FRONTEND
+M:	Mateusz Okulanis <FPGArtktic@outlook.com>
+L:	https://github.com/FPGArtktic/lutshark-index/issues
+S:	Maintained
+F:	crates/lutshark-hdl-verilog/
+
+VHDL FRONTEND
+M:	Mateusz Okulanis <FPGArtktic@outlook.com>
+L:	https://github.com/FPGArtktic/lutshark-index/issues
+S:	Maintained
+F:	crates/lutshark-hdl-vhdl/
+
+TCL SANDBOX
+M:	Mateusz Okulanis <FPGArtktic@outlook.com>
+L:	https://github.com/FPGArtktic/lutshark-index/issues
+S:	Maintained
+F:	crates/lutshark-tcl/
+
+INDEX STORE
+M:	Mateusz Okulanis <FPGArtktic@outlook.com>
+L:	https://github.com/FPGArtktic/lutshark-index/issues
+S:	Maintained
+F:	crates/lutshark-store/
+
+AUTHENTICATION
+M:	Mateusz Okulanis <FPGArtktic@outlook.com>
+L:	https://github.com/FPGArtktic/lutshark-index/issues
+S:	Maintained
+F:	crates/lutshark-auth/
+
+WEB SERVER
+M:	Mateusz Okulanis <FPGArtktic@outlook.com>
+L:	https://github.com/FPGArtktic/lutshark-index/issues
+S:	Maintained
+F:	crates/lutshark-web/
+F:	config/
+
+DOCUMENTATION
+M:	Mateusz Okulanis <FPGArtktic@outlook.com>
+L:	https://github.com/FPGArtktic/lutshark-index/issues
+S:	Maintained
+F:	docs/
+F:	*.md
+F:	.readthedocs.yaml
+F:	LICENSE
+F:	NOTICE
+F:	MAINTAINERS
+
+CI AND BUILD
+M:	Mateusz Okulanis <FPGArtktic@outlook.com>
+L:	https://github.com/FPGArtktic/lutshark-index/issues
+S:	Maintained
+F:	.github/
+F:	scripts/
+F:	Cargo.toml
+F:	deny.toml
+F:	rust-toolchain.toml
+F:	rustfmt.toml
+F:	clippy.toml
+F:	Containerfile
+F:	.containerignore
+F:	.dockerignore
+F:	.gitignore
+F:	.editorconfig
+F:	about.toml
+F:	about.hbs

@@ -54,8 +54,9 @@ sign-offs are not accepted.
 Before your first pull request is merged you must sign the project CLA
 (`CLA.md`). It grants the copyright holder the right to distribute your
 contribution under the commercial licence in addition to AGPL-3.0. You
-keep the copyright to your work. If you contribute on behalf of an
-employer, the employer must sign the corporate CLA.
+keep the copyright to your work. If your employer has rights to what you
+create, you need its permission to contribute, or the employer signs the
+corporate CLA (see `CLA.md`, section 5).
 
 ### 2.3 Third-party code and dependencies
 
@@ -78,7 +79,9 @@ Every new file starts with a licence identifier and copyright line:
 // SPDX-FileCopyrightText: 2026 <copyright holder>
 ```
 
-Use `#` for TOML/YAML/shell/Python and `..` for reStructuredText.
+Use `#` for TOML/YAML/shell/Python, `..` for reStructuredText,
+`<!-- -->` for Markdown and `/* */` for CSS. `scripts/checkpatch.sh
+headers` also checks `Containerfile`, `MAINTAINERS` and `.txt` files.
 
 ## 3. Development setup
 
@@ -105,11 +108,12 @@ blocks the merge.
 ```sh
 scripts/checkpatch.sh            # runs all of the following
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo deny check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo deny --all-features check
 sphinx-build -W -b html docs docs/_build/html
-scripts/check-commit-msg.sh <commit>
+shellcheck scripts/*.sh
+scripts/check-commit-msg.sh origin/main..HEAD
 ```
 
 ## 5. Coding rules (summary)
@@ -154,11 +158,13 @@ Signed-off-by: Jane Doe <jane@example.org>
 
 - `<subsystem>` is the crate name without the `lutshark-` prefix
   (`model`, `hdl-verilog`, `hdl-vhdl`, `tcl`, `store`, `auth`, `web`) or
-  one of `docs`, `ci`, `build`, `container`. See `MAINTAINERS`.
+  one of `docs`, `ci`, `build`, `container`. See `MAINTAINERS`. A change
+  that must touch two subsystems at once is written `auth, web: ...`.
 - Use `Fixes:` with a 12-character hash for bug fixes.
 - AI-assisted changes are allowed, but the human submitter signs off,
   reviews every line and is fully responsible for the change. Mark the
-  assistance with an `Assisted-by:` or `Co-developed-by:` trailer.
+  assistance with an `Assisted-by:`, `Co-developed-by:` or
+  `Co-Authored-By:` trailer.
 
 ## 7. Pull requests and review
 
@@ -174,7 +180,9 @@ Signed-off-by: Jane Doe <jane@example.org>
 5. Answer every review comment, either with a change or with a reasoned
    reply. Do not resolve threads opened by reviewers yourself.
 6. Address review feedback with new commits during review; squash them
-   into the logical commits before merge.
+   into the logical commits before merge. Force-pushing your own topic
+   branch for this is expected; `main` and other shared branches are
+   never force-pushed.
 7. Maintainers merge. Published history on `main` is never rewritten.
 
 Review tags used in discussion, following kernel conventions:
