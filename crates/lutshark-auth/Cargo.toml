@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+
+[package]
+name = "lutshark-auth"
+description = "Authentication, roles and permissions of lutshark-index"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+argon2.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
