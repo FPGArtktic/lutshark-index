@@ -26,6 +26,20 @@ use crate::catalog::{ProjectInfo, language_name};
 use crate::html::{Nav, escape, icon, page, svg};
 use crate::{AppState, access};
 
+/// In a file's history (newest first), the change before the one that is
+/// in effect at version `v`: the natural base for comparing that file.
+pub(super) fn previous_change<'a>(history: &'a [Version], v: &Version) -> Option<&'a Version> {
+    let current = history
+        .iter()
+        .position(|c| c.commit == v.commit || c.time <= v.time)?;
+    history.get(current + 1)
+}
+
+/// Commits listed in a file's history.
+pub(super) const FILE_HISTORY: usize = 50;
+/// Commits examined to find them.
+pub(super) const FILE_HISTORY_SCAN: usize = 5000;
+
 /// Bytes inspected to decide whether a file is binary.
 const BINARY_SNIFF: usize = 8000;
 
@@ -78,16 +92,20 @@ pub(super) fn version_panel(
         target,
         "Switch version",
         "same page, other version",
+        None,
     )
 }
 
-/// [`version_panel`] with a custom heading.
+/// [`version_panel`] with a custom heading; with `file_history`, only the
+/// commits that changed the file are offered.
+#[allow(clippy::too_many_lines)] // one panel, sections built in order
 pub(super) fn version_panel_titled(
     info: &ProjectInfo,
     current: &Version,
     target: &dyn Fn(&str) -> String,
     title: &str,
     hint: &str,
+    file_history: Option<&[Version]>,
 ) -> String {
     let item = |v: &Version, ico: &str, label: &str, sub: Option<&str>| {
         let here = v.name == current.name;
@@ -166,6 +184,38 @@ pub(super) fn version_panel_titled(
         VersionKind::Branch => icon::BRANCH,
         _ => icon::COMMIT,
     };
+    // For a single file only the commits that changed it are relevant.
+    let (local, remote, tags, commits) = match file_history {
+        Some(h) => {
+            let changed: Vec<String> = h
+                .iter()
+                .map(|v| {
+                    let summary = match &v.kind {
+                        VersionKind::Commit { summary } => summary.as_str(),
+                        _ => "",
+                    };
+                    let title = if summary.is_empty() {
+                        v.commit.short()
+                    } else {
+                        summary
+                    };
+                    item(v, icon::COMMIT, title, None)
+                })
+                .collect();
+            (
+                String::new(),
+                String::new(),
+                String::new(),
+                section("Changes to this file", changed),
+            )
+        }
+        None => (
+            section("Branches", local),
+            section("Remote branches", remote),
+            section("Tags", tags),
+            section("Recent commits", commits),
+        ),
+    };
     format!(
         "<details class=\"versions\"><summary>{ico}<span class=\"vlabel\">{label}</span></summary>\
          <div class=\"panel\"><div class=\"phead\">{title}<span>{hint}</span></div>\
@@ -175,10 +225,6 @@ pub(super) fn version_panel_titled(
         title = escape(title),
         hint = escape(hint),
         latest = section("Latest", latest),
-        local = section("Branches", local),
-        remote = section("Remote branches", remote),
-        tags = section("Tags", tags),
-        commits = section("Recent commits", commits),
     )
 }
 
@@ -305,7 +351,8 @@ pub(super) async fn source_path(
 enum View {
     /// Entries and, if present, the README (name and bytes).
     Dir(Vec<lutshark_git::DirEntry>, Option<(String, Vec<u8>)>),
-    File(Vec<u8>),
+    /// File content and the commits that changed the file.
+    File(Vec<u8>, Vec<Version>),
 }
 
 pub(super) fn not_found(
@@ -391,7 +438,13 @@ async fn source(
         match &p2 {
             None => dir(None),
             Some(p) if repo.is_dir(&commit, p)? => dir(Some(p)),
-            Some(p) => repo.read_file(&commit, p).map(View::File),
+            Some(p) => {
+                let bytes = repo.read_file(&commit, p)?;
+                let history = repo
+                    .file_history(p, FILE_HISTORY, FILE_HISTORY_SCAN)
+                    .unwrap_or_default();
+                Ok(View::File(bytes, history))
+            }
         }
     })
     .await;
@@ -414,6 +467,7 @@ async fn source(
                 &v,
                 path.as_ref(),
                 &empty_state(icon::FILE, &e.to_string()),
+                None,
             );
         }
         Err(e) => {
@@ -422,6 +476,10 @@ async fn source(
         }
     };
     let to_url = |p: &str| path_url(&info.name, &v.name, p);
+    let history = match &view {
+        View::File(_, h) => Some(h.clone()),
+        View::Dir(..) => None,
+    };
     let content = match view {
         View::Dir(entries, readme) => {
             let mut html = render_dir(&info.name, &v.name, path.as_ref(), &entries);
@@ -450,7 +508,7 @@ async fn source(
             }
             html
         }
-        View::File(bytes) => {
+        View::File(bytes, _) => {
             let md = path
                 .as_ref()
                 .is_some_and(|p| crate::markdown::is_markdown(p.as_str()));
@@ -489,9 +547,11 @@ async fn source(
         &v,
         path.as_ref(),
         &content,
+        history.as_deref(),
     )
 }
 
+#[allow(clippy::too_many_arguments)] // page context plus optional file history
 fn render(
     state: &AppState,
     headers: &HeaderMap,
@@ -500,6 +560,7 @@ fn render(
     v: &Version,
     path: Option<&RepoPath>,
     content: &str,
+    file_history: Option<&[Version]>,
 ) -> Response {
     let here = path.map_or_else(
         || version_url(&info.name, &v.name),
@@ -508,10 +569,21 @@ fn render(
     let mut c = chrome(state, headers, Nav::Projects, &here);
     c.principal = Some(principal);
 
-    let panel = version_panel(info, v, &|name| match path {
+    let target = |name: &str| match path {
         Some(p) => path_url(&info.name, name, p.as_str()),
         None => version_url(&info.name, name),
-    });
+    };
+    let panel = match file_history {
+        Some(h) => version_panel_titled(
+            info,
+            v,
+            &target,
+            "File history",
+            "commits that changed this file",
+            Some(h),
+        ),
+        None => version_panel(info, v, &target),
+    };
     let mut crumbs = format!(
         "<a href=\"{}\">{}</a>",
         escape(&version_url(&info.name, &v.name)),
@@ -532,13 +604,17 @@ fn render(
             );
         }
     }
-    let base = info
-        .history
-        .iter()
-        .skip_while(|h| h.commit != v.commit)
-        .nth(1)
-        .or_else(|| info.history.get(1))
-        .map_or_else(|| v.name.clone(), |h| h.name.clone());
+    let base = match file_history {
+        // The previous change to this file, older than the version shown.
+        Some(h) => previous_change(h, v).map_or_else(|| v.name.clone(), |c| c.name.clone()),
+        None => info
+            .history
+            .iter()
+            .skip_while(|h| h.commit != v.commit)
+            .nth(1)
+            .or_else(|| info.history.get(1))
+            .map_or_else(|| v.name.clone(), |h| h.name.clone()),
+    };
     let compare = format!(
         "<a class=\"btn ghost\" href=\"{}\">Compare</a>",
         escape(&super::diff::compare_url(

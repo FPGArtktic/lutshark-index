@@ -131,20 +131,34 @@ fn stat(old: &[u8], new: &[u8]) -> Option<(usize, usize)> {
     Some((add, del))
 }
 
-fn header(info: &ProjectInfo, pair: &Pair, path: Option<&str>, extra: &str) -> String {
+fn header(
+    info: &ProjectInfo,
+    pair: &Pair,
+    path: Option<&str>,
+    extra: &str,
+    file_history: Option<&[Version]>,
+) -> String {
+    let (title_from, title_to) = ("Base version", "Compared version");
+    let hint = if file_history.is_some() {
+        "commits that changed this file"
+    } else {
+        "any version"
+    };
     let from_panel = version_panel_titled(
         info,
         &pair.from,
         &|v| compare_url(&info.name, v, &pair.to.name, path),
-        "Base version",
-        "compare from",
+        title_from,
+        hint,
+        file_history,
     );
     let to_panel = version_panel_titled(
         info,
         &pair.to,
         &|v| compare_url(&info.name, &pair.from.name, v, path),
-        "Compared version",
-        "compare to",
+        title_to,
+        hint,
+        file_history,
     );
     let swap = compare_url(&info.name, &pair.to.name, &pair.from.name, path);
     let mut crumbs = format!(
@@ -239,7 +253,7 @@ pub(super) async fn compare_page(
         .iter()
         .filter_map(|(_, s)| *s)
         .fold((0, 0), |(a, d), (x, y)| (a + x, d + y));
-    let mut body = header(&pair.info, &pair, None, "");
+    let mut body = header(&pair.info, &pair, None, "", None);
     let _ = write!(
         body,
         "<p class=\"subtitle\"><code>{}</code> &rarr; <code>{}</code> &middot; {} file{} changed &middot; \
@@ -319,13 +333,33 @@ pub(super) async fn file_diff_page(
         Ok(p) => p,
         Err(d) => return page_denied(&state, &headers, &d),
     };
-    let pair = match resolve(&state, &project, &q) {
+    let mut pair = match resolve(&state, &project, &q) {
         Ok(p) => p,
         Err(msg) => return not_found(&state, &headers, &principal, &msg),
     };
     let Ok(path) = RepoPath::new(q.path.trim_matches('/')) else {
         return not_found(&state, &headers, &principal, "Invalid path.");
     };
+    // Only the commits that changed this file are offered; the default base
+    // is the change before the one in effect at `to`.
+    let (hist_info, hist_path) = (Arc::clone(&pair.info), path.clone());
+    let history = tokio::task::spawn_blocking(move || {
+        hist_info
+            .repo
+            .file_history(
+                &hist_path,
+                super::browse::FILE_HISTORY,
+                super::browse::FILE_HISTORY_SCAN,
+            )
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default();
+    if q.from.is_empty()
+        && let Some(prev) = super::browse::previous_change(&history, &pair.to)
+    {
+        pair.from = prev.clone();
+    }
     let (info, from, to, p) = (
         Arc::clone(&pair.info),
         pair.from.commit.clone(),
@@ -372,7 +406,7 @@ pub(super) async fn file_diff_page(
         ctx = if all { "&amp;context=all" } else { "" },
         lay = if split { "" } else { "&amp;layout=unified" },
     );
-    let mut body = header(&pair.info, &pair, Some(path.as_str()), "");
+    let mut body = header(&pair.info, &pair, Some(path.as_str()), "", Some(&history));
     body.push_str(&toggles);
 
     let old_b = old.unwrap_or_default();

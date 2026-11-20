@@ -573,6 +573,52 @@ impl GitRepo {
         Ok(repo.find_blob(id).map_err(git)?.take_data())
     }
 
+    /// Commits that changed `path` (added, modified or deleted it), newest
+    /// first, following first parents from `HEAD`. At most `limit` commits
+    /// are returned and at most `scan` commits are examined. Renames are
+    /// not followed.
+    ///
+    /// # Errors
+    ///
+    /// [`GitError::Git`] if objects cannot be read.
+    pub fn file_history(
+        &self,
+        path: &RepoPath,
+        limit: usize,
+        scan: usize,
+    ) -> Result<Vec<Version>, GitError> {
+        let repo = self.repo.to_thread_local();
+        let Ok(mut c) = repo.head_commit() else {
+            return Ok(Vec::new());
+        };
+        let blob_at = |commit: &gix::Commit<'_>| -> Option<gix::ObjectId> {
+            let tree = commit.tree().ok()?;
+            tree.lookup_entry_by_path(path.as_str())
+                .ok()
+                .flatten()
+                .map(|e| e.object_id())
+        };
+        let mut out = Vec::new();
+        let mut here = blob_at(&c);
+        for _ in 0..scan {
+            let parent = c
+                .parent_ids()
+                .next()
+                .and_then(|p| repo.find_commit(p.detach()).ok());
+            let before = parent.as_ref().and_then(blob_at);
+            if here != before {
+                out.push(Self::commit_version(&c)?);
+                if out.len() >= limit {
+                    break;
+                }
+            }
+            let Some(p) = parent else { break };
+            c = p;
+            here = before;
+        }
+        Ok(out)
+    }
+
     /// Files that differ between `old` and `new`, sorted by path. A
     /// directory that appears or disappears contributes all its files.
     ///
@@ -992,6 +1038,19 @@ mod tests {
         let back = r.diff(&f.second, &f.first).unwrap();
         assert!(back.iter().all(|c| c.kind == ChangeKind::Deleted));
         assert_eq!(r.diff(&f.first, &f.first).unwrap(), vec![]);
+    }
+
+    #[test]
+    fn file_history_lists_only_commits_touching_the_file() {
+        let f = fixture("filehist");
+        let r = GitRepo::open(&f.dir.join("demo.git"), Limits::default()).unwrap();
+        let top = r.file_history(&p("rtl/top.v"), 10, 100).unwrap();
+        assert_eq!(top.len(), 1, "top.v only added in the first commit");
+        assert_eq!(top[0].commit, f.first);
+        let big = r.file_history(&p("big.bin"), 10, 100).unwrap();
+        assert_eq!(big.len(), 1);
+        assert_eq!(big[0].commit, f.second);
+        assert_eq!(r.file_history(&p("nope"), 10, 100).unwrap(), vec![]);
     }
 
     #[test]
