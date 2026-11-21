@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Mateusz Okulanis
 
-//! SQLite [`IndexStore`] implementation.
+//! SQLite [`IndexStore`] and [`ReviewStore`] implementation.
 //!
 //! One database file holds every snapshot. Each symbol, reference and
 //! coverage row keeps the columns that queries filter and sort on, and the
@@ -33,14 +33,18 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::review::{self, Action, Anchor, Event, EventId, ReviewStore, Thread, ThreadId};
 use crate::{Identifier, IndexStore, StoreError};
 
 /// Schema migrations; entry `i` brings the database from version `i` to
 /// version `i + 1`. Entries are never edited once released, only appended.
-const MIGRATIONS: &[&str] = &[include_str!("sqlite/0001_index.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("sqlite/0001_index.sql"),
+    include_str!("sqlite/0002_review.sql"),
+];
 
 /// Schema version this build reads and writes.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// Read-only connections; queries of concurrent requests run in parallel.
 const READERS: usize = 4;
@@ -646,5 +650,170 @@ impl IndexStore for SqliteStore {
         let mut report = CoverageReport::new();
         report.entries = entries;
         Ok(report)
+    }
+}
+
+/// Reads the threads selected by `filter` (a condition on `review_thread`
+/// aliased `t`, with `args`), with their events, in id order.
+fn load_threads(
+    conn: &Connection,
+    filter: &str,
+    args: &[&dyn rusqlite::ToSql],
+) -> Result<Vec<Thread>, StoreError> {
+    let bad = |e: lutshark_model::ModelError| StoreError::Database(e.to_string());
+    let mut threads = Vec::new();
+    {
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT t.id, t.project, t.commit_id, t.path, t.line_start, t.line_end, t.excerpt \
+             FROM review_thread t WHERE {filter} ORDER BY t.id"
+        ))?;
+        let mut rows = stmt.query(args)?;
+        while let Some(r) = rows.next()? {
+            threads.push(Thread {
+                id: ThreadId(r.get(0)?),
+                anchor: Anchor {
+                    project: r.get(1)?,
+                    commit: CommitId::new(r.get::<_, String>(2)?).map_err(bad)?,
+                    path: lutshark_model::RepoPath::new(r.get::<_, String>(3)?).map_err(bad)?,
+                    start: r.get(4)?,
+                    end: r.get(5)?,
+                    excerpt: r.get(6)?,
+                },
+                events: Vec::new(),
+            });
+        }
+    }
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, at, actor, action, comment_id, body FROM review_event \
+         WHERE thread_id = ?1 ORDER BY id",
+    )?;
+    for t in &mut threads {
+        let mut rows = stmt.query([t.id.0])?;
+        while let Some(r) = rows.next()? {
+            let name: String = r.get(3)?;
+            let comment = r.get::<_, Option<i64>>(4)?.map(EventId);
+            let body: Option<String> = r.get(5)?;
+            let action = match (name.as_str(), comment, body) {
+                ("comment", None, Some(body)) => Action::Comment { body },
+                ("edit", Some(comment), Some(body)) => Action::Edit { comment, body },
+                ("delete", Some(comment), None) => Action::Delete { comment },
+                ("resolve", None, None) => Action::Resolve,
+                ("reopen", None, None) => Action::Reopen,
+                _ => {
+                    return Err(StoreError::Database(format!(
+                        "malformed review event {}",
+                        r.get::<_, i64>(0)?
+                    )));
+                }
+            };
+            t.events.push(Event {
+                id: EventId(r.get(0)?),
+                at: r.get(1)?,
+                actor: r.get(2)?,
+                action,
+            });
+        }
+    }
+    Ok(threads)
+}
+
+fn insert_event(
+    tx: &Transaction<'_>,
+    thread: ThreadId,
+    action: &Action,
+    actor: Option<&str>,
+    at: i64,
+) -> Result<EventId, StoreError> {
+    let (comment, body) = match action {
+        Action::Comment { body } => (None, Some(body.as_str())),
+        Action::Edit { comment, body } => (Some(comment.0), Some(body.as_str())),
+        Action::Delete { comment } => (Some(comment.0), None),
+        Action::Resolve | Action::Reopen => (None, None),
+    };
+    tx.execute(
+        "INSERT INTO review_event (thread_id, at, actor, action, comment_id, body) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![thread.0, at, actor, action.name(), comment, body],
+    )?;
+    Ok(EventId(tx.last_insert_rowid()))
+}
+
+impl ReviewStore for SqliteStore {
+    fn open_thread(
+        &self,
+        anchor: &Anchor,
+        body: &str,
+        actor: Option<&str>,
+        at: i64,
+    ) -> Result<ThreadId, StoreError> {
+        review::check_anchor(anchor)?;
+        let action = Action::Comment {
+            body: body.to_owned(),
+        };
+        let empty = Thread {
+            id: ThreadId(0),
+            anchor: anchor.clone(),
+            events: Vec::new(),
+        };
+        review::check_action(&empty, &action)?;
+        let mut conn = self.writer()?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "INSERT INTO review_thread (project, commit_id, path, line_start, line_end, excerpt) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                anchor.project,
+                anchor.commit.as_str(),
+                anchor.path.as_str(),
+                anchor.start,
+                anchor.end,
+                anchor.excerpt
+            ],
+        )?;
+        let id = ThreadId(tx.last_insert_rowid());
+        insert_event(&tx, id, &action, actor, at)?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    fn append(
+        &self,
+        thread: ThreadId,
+        action: &Action,
+        actor: Option<&str>,
+        at: i64,
+    ) -> Result<EventId, StoreError> {
+        let mut conn = self.writer()?;
+        // The check and the insert run under the one writer connection, so
+        // no other action can come between them.
+        let tx = conn.transaction()?;
+        let current = load_threads(&tx, "t.id = ?1", &[&thread.0])?
+            .pop()
+            .ok_or(StoreError::NoSuchThread(thread))?;
+        review::check_action(&current, action)?;
+        let id = insert_event(&tx, thread, action, actor, at)?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    fn thread(&self, id: ThreadId) -> Result<Option<Thread>, StoreError> {
+        let conn = self.reader()?;
+        Ok(load_threads(&conn, "t.id = ?1", &[&id.0])?.pop())
+    }
+
+    fn threads(
+        &self,
+        project: &str,
+        path: Option<&lutshark_model::RepoPath>,
+    ) -> Result<Vec<Thread>, StoreError> {
+        let conn = self.reader()?;
+        match path {
+            Some(p) => load_threads(
+                &conn,
+                "t.project = ?1 AND t.path = ?2",
+                &[&project, &p.as_str()],
+            ),
+            None => load_threads(&conn, "t.project = ?1", &[&project]),
+        }
     }
 }

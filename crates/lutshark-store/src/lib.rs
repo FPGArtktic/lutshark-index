@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Mateusz Okulanis
 
-//! Storage of the index.
+//! Storage of the index and of review data.
 //!
 //! The index is a set of *snapshots*, one per git commit. A snapshot holds
 //! the [`FrontendOutput`] of every frontend that ran on that commit. Queries
@@ -20,13 +20,22 @@
 //! runs against both): [`MemoryStore`] keeps everything in memory,
 //! [`SqliteStore`] keeps it in one SQLite database file that survives
 //! restarts and upgrades (see `docs/dev/storage.rst`).
+//!
+//! Both also implement [`ReviewStore`], the review comments of an
+//! evaluation team ([`review`]). Unlike the index, review data cannot be
+//! rebuilt from the repositories, and it is never changed or deleted, only
+//! appended to.
 
 #[cfg(test)]
 mod conformance;
+#[cfg(test)]
+mod conformance_review;
 mod memory;
+pub mod review;
 mod sqlite;
 
 pub use memory::MemoryStore;
+pub use review::ReviewStore;
 pub use sqlite::{SCHEMA_VERSION, SqliteStore};
 
 use lutshark_model::{
@@ -62,6 +71,13 @@ pub enum StoreError {
     /// stored value).
     #[error("database error: {0}")]
     Database(String),
+    /// A review action or anchor breaks a rule of [`review`] and was not
+    /// stored.
+    #[error("rejected: {0}")]
+    Rejected(String),
+    /// No review thread has this id.
+    #[error("no review thread {0}")]
+    NoSuchThread(review::ThreadId),
     /// The database was written by a newer lutshark. It is left untouched;
     /// run that version, or restore a backup.
     #[error("database schema version {found} is newer than this build supports ({supported})")]

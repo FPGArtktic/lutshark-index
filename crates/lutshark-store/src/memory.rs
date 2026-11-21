@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Mateusz Okulanis
 
-//! In-memory [`IndexStore`] implementation.
+//! In-memory [`IndexStore`] and [`ReviewStore`] implementation.
 
 use std::collections::BTreeMap;
 use std::sync::{RwLock, RwLockReadGuard};
@@ -11,6 +11,7 @@ use lutshark_model::{
     SymbolId,
 };
 
+use crate::review::{self, Action, Anchor, Event, EventId, ReviewStore, Thread, ThreadId};
 use crate::{Identifier, IndexStore, StoreError};
 
 #[derive(Debug, Default)]
@@ -25,6 +26,9 @@ struct Inner {
 #[derive(Debug, Default)]
 pub struct MemoryStore {
     inner: RwLock<Inner>,
+    /// Review threads in the order they were opened, and the number of
+    /// events stored so far (event ids are `1..=count`).
+    review: RwLock<(Vec<Thread>, i64)>,
 }
 
 impl MemoryStore {
@@ -182,5 +186,82 @@ impl IndexStore for MemoryStore {
             }
             report
         })
+    }
+}
+
+impl ReviewStore for MemoryStore {
+    fn open_thread(
+        &self,
+        anchor: &Anchor,
+        body: &str,
+        actor: Option<&str>,
+        at: i64,
+    ) -> Result<ThreadId, StoreError> {
+        review::check_anchor(anchor)?;
+        let mut guard = self.review.write().map_err(|_| StoreError::Poisoned)?;
+        let (threads, events) = &mut *guard;
+        let id = ThreadId(i64::try_from(threads.len()).unwrap_or(i64::MAX) + 1);
+        let mut thread = Thread {
+            id,
+            anchor: anchor.clone(),
+            events: Vec::new(),
+        };
+        let action = Action::Comment {
+            body: body.to_owned(),
+        };
+        review::check_action(&thread, &action)?;
+        *events += 1;
+        thread.events.push(Event {
+            id: EventId(*events),
+            at,
+            actor: actor.map(str::to_owned),
+            action,
+        });
+        threads.push(thread);
+        Ok(id)
+    }
+
+    fn append(
+        &self,
+        thread: ThreadId,
+        action: &Action,
+        actor: Option<&str>,
+        at: i64,
+    ) -> Result<EventId, StoreError> {
+        let mut guard = self.review.write().map_err(|_| StoreError::Poisoned)?;
+        let (threads, events) = &mut *guard;
+        let t = threads
+            .iter_mut()
+            .find(|t| t.id == thread)
+            .ok_or(StoreError::NoSuchThread(thread))?;
+        review::check_action(t, action)?;
+        *events += 1;
+        let id = EventId(*events);
+        t.events.push(Event {
+            id,
+            at,
+            actor: actor.map(str::to_owned),
+            action: action.clone(),
+        });
+        Ok(id)
+    }
+
+    fn thread(&self, id: ThreadId) -> Result<Option<Thread>, StoreError> {
+        let guard = self.review.read().map_err(|_| StoreError::Poisoned)?;
+        Ok(guard.0.iter().find(|t| t.id == id).cloned())
+    }
+
+    fn threads(
+        &self,
+        project: &str,
+        path: Option<&lutshark_model::RepoPath>,
+    ) -> Result<Vec<Thread>, StoreError> {
+        let guard = self.review.read().map_err(|_| StoreError::Poisoned)?;
+        Ok(guard
+            .0
+            .iter()
+            .filter(|t| t.anchor.project == project && path.is_none_or(|p| &t.anchor.path == p))
+            .cloned()
+            .collect())
     }
 }

@@ -1,8 +1,8 @@
 .. SPDX-License-Identifier: AGPL-3.0-only
 .. SPDX-FileCopyrightText: 2026 Mateusz Okulanis
 
-Index storage
-=============
+Storage
+=======
 
 The index is stored per git commit. Every query names the commit it refers
 to, so an auditor never gets an answer computed from a different revision
@@ -98,3 +98,36 @@ Provenance is not repeated per row: every symbol, reference and file row
 belongs to exactly one ``frontend_run``, which records the frontend, its
 version and the commit. The ``CHECK`` constraints enforce the same
 invariants as ``FrontendOutput::check_consistency`` at the database level.
+
+Review data
+-----------
+
+``ReviewStore`` (``crates/lutshark-store/src/review.rs``) keeps the review
+comments (:doc:`/user/comments`, ADR-0008) in the same database. A
+``review_thread`` row is the anchor: project, commit, path, line range and
+the text of those lines. Everything done to a thread is a
+``review_event`` row: ``comment``, ``edit`` and ``delete`` (naming the
+comment, which is the id of the event that posted it), ``resolve`` and
+``reopen``. The state a reader sees (current texts, deleted comments,
+resolved or open) is derived from the events in id order by
+``Thread::comments`` and ``Thread::resolution``.
+
+* Rows are never changed or deleted. Triggers refuse ``UPDATE`` and
+  ``DELETE`` on both tables, so even a bug, or someone with the database
+  file and the ``sqlite3`` shell who does not first drop the triggers,
+  cannot rewrite the history silently.
+* ``check_anchor`` and ``check_action`` are applied by both stores before
+  writing (no empty or oversized texts, edits and deletions only of live
+  comments of the same thread, no double resolve). ``append`` checks and
+  inserts in one transaction on the single writer connection.
+* Review data refers to commits by id only, without a foreign key to
+  ``snapshot``: forgetting and re-indexing a commit leaves it alone.
+* Who may do what (authors edit their own comments) is checked by the web
+  layer, which knows the principal; the store records ``actor`` as given
+  (``NULL`` for the anonymous principal of auth mode ``none``).
+
+The conformance suite ``conformance_review.rs`` runs against both stores.
+
+.. literalinclude:: ../../crates/lutshark-store/src/sqlite/0002_review.sql
+   :language: sql
+   :lines: 16-
