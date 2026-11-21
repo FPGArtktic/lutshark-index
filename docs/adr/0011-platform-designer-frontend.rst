@@ -20,6 +20,13 @@ spread over three kinds of file, each read by a different frontend:
   memory-mapped ones). Quartus Pro writes ``kind="altera_generic_component"``
   and names the ``.ip`` file that defines the instance in a
   ``logicalView`` parameter;
+* newer Quartus Pro releases (26.1, for example) write ``.qsys`` as an
+  IP-XACT ``<ipxact:design>`` instead: the same facts sit in Altera vendor
+  extensions (``<altera:module>`` with the instance name as the
+  ``ipxact:library`` of its ``<altera:entity_info>``, its ``logicalView``
+  as a parameter, ``<altera:connection>``, ``<altera:interface_mapping>``
+  for exports). In a public Agilex 7 example design every connection end
+  point of all four systems names such a library;
 * IP-XACT ``.ip`` files (Quartus Pro, ``spirit:`` or ``ipxact:``
   namespace): the IP variation and its bus interfaces. Quartus Pro writes
   the variation name (the file name, also the generated module) as the
@@ -52,7 +59,8 @@ Decision
 --------
 
 A new frontend crate, ``lutshark-qsys``, reads ``.qsys`` and ``.ip``
-files with quick-xml, default features off. For a system it emits the
+files with quick-xml, default features off. Both ``.qsys`` formats are
+read into the same structure. For a system it emits the
 system, its instances and its exported interfaces as symbols; per
 instance an instantiation of its component type (or of its
 ``logicalView`` path), located on the instance; per end point and export a reference to the instance in the

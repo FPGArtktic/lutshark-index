@@ -3,14 +3,23 @@
 
 //! Reading Platform Designer files: XML in, plain structs out.
 //!
-//! Two formats:
+//! Three formats:
 //!
-//! * `<system>` (`.qsys`, Quartus Standard and Pro): only the direct
+//! * `<system>` (`.qsys`, Quartus Standard and Pro up to 23): only the direct
 //!   children that carry cross-references are kept: `<module>` (an
 //!   instance, with the `logicalView` parameter Quartus Pro writes to name
 //!   the `.ip` file that defines it), `<interface>` (an export) and
 //!   `<connection>` (with its `baseAddress` parameter, which an auditor
 //!   wants next to an Avalon or AXI connection).
+//! * IP-XACT `<design>` (`.qsys` of newer Quartus Pro releases, for
+//!   example 26.1): the same facts in Altera vendor extensions.
+//!   `<altera:module>` is an instance; its name is the `ipxact:library` of
+//!   its `<altera:entity_info>` (the name connections use), its type the
+//!   `ipxact:name`, and its `logicalView` parameter names the `.ip` file.
+//!   `<altera:connection>` (with an `altera:connection_parameter` for the
+//!   base address) and `<altera:interface_mapping>` (an export) carry the
+//!   same attributes as in `<system>`. The result is a [`SystemFile`], so
+//!   nothing downstream depends on the format.
 //! * IP-XACT `<component>` (`.ip` files of Quartus Pro, `spirit:` or
 //!   `ipxact:` prefix): the VLNV library and name and the names and types
 //!   of its bus interfaces. Quartus Pro writes the IP variation name (the
@@ -217,11 +226,83 @@ struct State {
     view: bool,
     /// An open IP-XACT `<busInterface>`: its name and bus type so far.
     bus: Option<(Option<Attr>, Option<String>)>,
+    /// An open `<altera:module>` of an IP-XACT design, filled from its
+    /// children.
+    pending: Option<Pending>,
+}
+
+/// What is known so far about an `<altera:module>`.
+#[derive(Default)]
+struct Pending {
+    name: Option<Attr>,
+    kind: Option<Attr>,
+    version: Option<String>,
+    enabled: bool,
+    view: Option<Attr>,
 }
 
 enum Root {
     System(SystemFile),
+    /// An IP-XACT design, read into the same structure as a system.
+    Design(SystemFile),
     Component(IpComponent),
+}
+
+fn is_enabled(attrs: &mut Vec<(String, Attr)>) -> bool {
+    take(attrs, "enabled").is_none_or(|v| !matches!(v.value.as_str(), "0" | "false"))
+}
+
+/// An element inside an IP-XACT `<design>`, keyed by its parent.
+fn design_element(
+    sys: &mut SystemFile,
+    st: &mut State,
+    stack: &[String],
+    name: &str,
+    mut attrs: Vec<(String, Attr)>,
+    empty: bool,
+) {
+    match (stack.last().map(String::as_str), name) {
+        (Some("modules"), "module") if !empty => {
+            st.pending = Some(Pending {
+                enabled: is_enabled(&mut attrs),
+                ..Pending::default()
+            });
+        }
+        (Some("connections"), "connection") => {
+            let c = Connection {
+                kind: take(&mut attrs, "kind").map(|v| v.value),
+                start: take(&mut attrs, "start"),
+                end: take(&mut attrs, "end"),
+                base_address: None,
+            };
+            if empty {
+                sys.connections.push(c);
+            } else {
+                st.connection = Some(c);
+            }
+        }
+        (Some("connection"), "connection_parameter") => {
+            if let Some(c) = st.connection.as_mut()
+                && take(&mut attrs, "parameter_name").is_some_and(|n| n.value == "baseAddress")
+            {
+                c.base_address = take(&mut attrs, "parameter_value").map(|v| v.value);
+            }
+        }
+        (_, "interface_mapping") => {
+            if let Some(n) = take(&mut attrs, "name") {
+                sys.exports.push(Export {
+                    name: n,
+                    internal: take(&mut attrs, "internal"),
+                    kind: take(&mut attrs, "type").map(|v| v.value),
+                });
+            }
+        }
+        (Some("parameters"), "parameter") if st.pending.is_some() => {
+            st.view =
+                !empty && take(&mut attrs, "parameterId").is_some_and(|p| p.value == "logicalView");
+        }
+        _ => {}
+    }
 }
 
 /// An element inside `<system>`; `depth` is the number of open elements.
@@ -238,8 +319,7 @@ fn system_element(
             let Some(n) = take(&mut attrs, "name") else {
                 return;
             };
-            let enabled = take(&mut attrs, "enabled")
-                .is_none_or(|v| !matches!(v.value.as_str(), "0" | "false"));
+            let enabled = is_enabled(&mut attrs);
             sys.instances.push(Instance {
                 name: n,
                 kind: take(&mut attrs, "kind"),
@@ -335,6 +415,26 @@ fn text(root: &mut Root, st: &mut State, stack: &[String], raw: &str, src: &str,
                 st.view = false;
             }
         }
+        Root::Design(sys) => match stack {
+            [_, n] if n == "name" && sys.name.is_none() => sys.name = Some(attr()),
+            [.., m, e, f] if m == "module" && e == "entity_info" => {
+                if let Some(p) = st.pending.as_mut() {
+                    match f.as_str() {
+                        "library" if p.name.is_none() => p.name = Some(attr()),
+                        "name" if p.kind.is_none() => p.kind = Some(attr()),
+                        "version" if p.version.is_none() => p.version = Some(value.to_owned()),
+                        _ => {}
+                    }
+                }
+            }
+            [.., p, v] if p == "parameter" && v == "value" && st.view => {
+                if let Some(m) = st.pending.as_mut() {
+                    m.view = Some(attr());
+                }
+                st.view = false;
+            }
+            _ => {}
+        },
         Root::Component(ip) => match stack {
             [_, n] if n == "name" && ip.name.is_none() => ip.name = Some(attr()),
             [_, n] if n == "library" && ip.library.is_none() => ip.library = Some(attr()),
@@ -359,6 +459,33 @@ fn end(root: &mut Root, st: &mut State, depth: usize, closed: &str) {
                 st.module = None;
             }
             2 => st.view = false,
+            _ => {}
+        },
+        Root::Design(sys) => match closed {
+            "module" => {
+                if let Some(Pending {
+                    name: Some(name),
+                    kind,
+                    version,
+                    enabled,
+                    view,
+                }) = st.pending.take()
+                {
+                    sys.instances.push(Instance {
+                        name,
+                        kind,
+                        version,
+                        enabled,
+                        view,
+                    });
+                }
+            }
+            "connection" => {
+                if let Some(c) = st.connection.take() {
+                    sys.connections.push(c);
+                }
+            }
+            "parameter" => st.view = false,
             _ => {}
         },
         Root::Component(ip) => {
@@ -407,6 +534,12 @@ pub fn parse(src: &str) -> Result<Parsed, XmlError> {
                             ..SystemFile::default()
                         }));
                     }
+                    None if name == "design" => {
+                        root = Some(Root::Design(SystemFile {
+                            offset: at,
+                            ..SystemFile::default()
+                        }));
+                    }
                     None if name == "component" => {
                         root = Some(Root::Component(IpComponent {
                             offset: at,
@@ -423,6 +556,9 @@ pub fn parse(src: &str) -> Result<Parsed, XmlError> {
                     }
                     Some(Root::System(sys)) => {
                         system_element(sys, &mut st, stack.len(), &name, attrs, empty);
+                    }
+                    Some(Root::Design(sys)) => {
+                        design_element(sys, &mut st, &stack, &name, attrs, empty);
                     }
                     Some(Root::Component(_)) => {
                         component_element(&mut st, &stack, &name, attrs, empty);
@@ -454,7 +590,7 @@ pub fn parse(src: &str) -> Result<Parsed, XmlError> {
         });
     }
     match root {
-        Some(Root::System(s)) => Ok(Parsed::System(s)),
+        Some(Root::System(s) | Root::Design(s)) => Ok(Parsed::System(s)),
         Some(Root::Component(c)) => Ok(Parsed::Component(c)),
         None => Err(XmlError {
             offset: src.len(),
@@ -530,6 +666,55 @@ mod tests {
         assert_eq!(v.value, "ip/sys/sys_bridge.ip");
         assert_eq!(&src[v.offset..v.offset + 2], "ip");
         assert_eq!(s.instances[1].view.as_ref().unwrap().value, "b.ip");
+    }
+
+    /// The shape of a Quartus Pro 26.1 `.qsys` (IP-XACT design), cut down.
+    const DESIGN: &str = "<?xml version=\"1.0\" ?>\n\
+        <ipxact:design xmlns:altera=\"a\" xmlns:ipxact=\"x\">\n\
+        <ipxact:vendor>V</ipxact:vendor>\n<ipxact:library>sub</ipxact:library>\n<ipxact:name>sub</ipxact:name>\n\
+        <ipxact:componentInstances></ipxact:componentInstances>\n<ipxact:vendorExtensions>\n\
+        <altera:altera_system_parameters><ipxact:parameters>\
+        <ipxact:parameter parameterId=\"logicalView\"><ipxact:name>logicalView</ipxact:name>\
+        <ipxact:value>not/a/module.ip</ipxact:value></ipxact:parameter></ipxact:parameters></altera:altera_system_parameters>\n\
+        <altera:modules>\n<altera:module altera:enabled=\"true\" altera:auto_export=\"false\">\n\
+        <altera:entity_info><ipxact:vendor>V</ipxact:vendor>\n<ipxact:library>bridge_0</ipxact:library>\n\
+        <ipxact:name>altera_generic_component</ipxact:name><ipxact:version>1.0</ipxact:version></altera:entity_info>\n\
+        <altera:altera_module_parameters><ipxact:parameters>\
+        <ipxact:parameter parameterId=\"liveModuleName\"><ipxact:name>liveModuleName</ipxact:name><ipxact:value>x</ipxact:value></ipxact:parameter>\n\
+        <ipxact:parameter parameterId=\"logicalView\" type=\"string\"><ipxact:name>logicalView</ipxact:name>\n\
+        <ipxact:value>../ip/sub/sub_bridge_0.ip</ipxact:value></ipxact:parameter>\
+        </ipxact:parameters></altera:altera_module_parameters>\n</altera:module>\n\
+        <altera:module altera:enabled=\"false\"><altera:entity_info><ipxact:library>off</ipxact:library>\
+        <ipxact:name>k</ipxact:name></altera:entity_info></altera:module>\n</altera:modules>\n\
+        <altera:connections>\n<altera:connection altera:kind=\"avalon\" altera:start=\"m.m0\" altera:end=\"bridge_0.s0\">\n\
+        <altera:connection_parameter altera:parameter_name=\"baseAddress\" altera:parameter_value=\"0x4000\"></altera:connection_parameter>\n\
+        </altera:connection>\n</altera:connections>\n\
+        <altera:interface_mappings><altera:interface_mapping altera:name=\"s0\" altera:internal=\"bridge_0.s0\" altera:type=\"avalon\"></altera:interface_mapping></altera:interface_mappings>\n\
+        </ipxact:vendorExtensions>\n</ipxact:design>\n";
+
+    #[test]
+    fn ip_xact_designs_read_like_systems() {
+        let s = system(DESIGN);
+        assert_eq!(s.name.as_ref().unwrap().value, "sub");
+        assert_eq!(s.instances.len(), 2);
+        let b = &s.instances[0];
+        assert_eq!(b.name.value, "bridge_0");
+        assert_eq!(&DESIGN[b.name.offset..b.name.offset + 8], "bridge_0");
+        assert_eq!(b.kind.as_ref().unwrap().value, "altera_generic_component");
+        assert_eq!(b.version.as_deref(), Some("1.0"));
+        assert!(b.enabled);
+        // The module's own logicalView, not the system parameter's.
+        assert_eq!(b.view.as_ref().unwrap().value, "../ip/sub/sub_bridge_0.ip");
+        assert!(!s.instances[1].enabled);
+        assert_eq!(s.instances[1].view, None);
+        assert_eq!(s.connections.len(), 1);
+        let c = &s.connections[0];
+        assert_eq!(c.kind.as_deref(), Some("avalon"));
+        assert_eq!(c.end.as_ref().unwrap().value, "bridge_0.s0");
+        assert_eq!(c.base_address.as_deref(), Some("0x4000"));
+        assert_eq!(s.exports[0].name.value, "s0");
+        assert_eq!(s.exports[0].internal.as_ref().unwrap().value, "bridge_0.s0");
+        assert_eq!(s.exports[0].kind.as_deref(), Some("avalon"));
     }
 
     #[test]

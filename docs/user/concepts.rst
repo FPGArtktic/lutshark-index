@@ -117,8 +117,9 @@ What produces which links today:
   Prototypes are not declarations (a call would otherwise be ambiguous
   between the header and the definition), and member names after ``.``
   and ``->`` are not linked.
-* **Platform Designer** (ADR-0011): ``.qsys`` systems and the IP-XACT
-  ``.ip`` files of Quartus Pro are read as XML.
+* **Platform Designer** (ADR-0011): ``.qsys`` systems (both the
+  ``<system>`` format and the IP-XACT design format of newer Quartus Pro
+  releases) and the IP-XACT ``.ip`` files of Quartus Pro are read as XML.
   The system, its instances and its exported interfaces are declarations;
   connections and exports link to the instance in the same file
   (``exact``) and to the interface of its component, which a ``_hw.tcl``

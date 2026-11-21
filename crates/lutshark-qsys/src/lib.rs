@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Mateusz Okulanis
 
-//! Platform Designer frontend: `.qsys` system files and the IP-XACT `.ip`
-//! files of Quartus Pro, read as XML.
+//! Platform Designer frontend: `.qsys` system files (the `<system>` format
+//! and the IP-XACT design format of newer Quartus Pro releases) and the
+//! IP-XACT `.ip` files of Quartus Pro, read as XML.
 //!
 //! A system file declares the system, its instances (`<module>`) and the
 //! interfaces it exports (`<interface>`), and connects interfaces of its
