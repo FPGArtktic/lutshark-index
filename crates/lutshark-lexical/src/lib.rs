@@ -46,6 +46,26 @@ use lutshark_model::{
 /// Name under which this frontend records provenance.
 pub const NAME: &str = "lexical";
 
+/// Coverage reason of an HDL file: a limitation of this index by design,
+/// not a defect of the file.
+pub const REASON_HDL: &str =
+    "lexical index only: declarations by pattern, references by name (heuristic, no elaboration)";
+
+/// Coverage reason of a C or C++ file (by design, see [`REASON_HDL`]).
+pub const REASON_C: &str = "lexical index only: declarations by pattern without preprocessor, references by name (heuristic)";
+
+/// Coverage reason of a Tcl script that is not a Quartus constraint or
+/// component file (by design, see [`REASON_HDL`]).
+pub const REASON_TCL: &str = "lexical index only: a Tcl script that is not an SDC, QSF, QIP or _hw.tcl file is not evaluated; names in it are mentions, without constraint semantics";
+
+/// Whether a coverage reason is one of this frontend's by-design
+/// limitations ([`REASON_HDL`], [`REASON_C`], [`REASON_TCL`]), as opposed to
+/// something a file contained that was not understood.
+#[must_use]
+pub fn is_by_design(reason: &str) -> bool {
+    [REASON_HDL, REASON_C, REASON_TCL].contains(&reason)
+}
+
 /// A declaration found in one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decl {
@@ -237,12 +257,10 @@ impl Frontend for LexicalFrontend {
             };
             let text = String::from_utf8_lossy(&f.content).into_owned();
             let facts = analyse(lang, &text).unwrap_or_default();
-            let reason = if family(lang) == Some(Family::Tcl) {
-                "lexical index only: name mentions, no constraint semantics (needs the Tcl sandbox)"
-            } else if family(lang) == Some(Family::C) {
-                "lexical index only: declarations by pattern without preprocessor, references by name (heuristic)"
-            } else {
-                "lexical index only: declarations by pattern, references by name (heuristic, no elaboration)"
+            let reason = match family(lang) {
+                Some(Family::Tcl) => REASON_TCL,
+                Some(Family::C) => REASON_C,
+                _ => REASON_HDL,
             };
             out.coverage.record(
                 f.path.clone(),
