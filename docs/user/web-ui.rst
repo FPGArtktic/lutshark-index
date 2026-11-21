@@ -59,10 +59,25 @@ Open a project to browse its files, like in Bootlin Elixir. A directory's
    version*.
 
 Files are shown with line numbers and syntax colouring for
-Verilog/SystemVerilog, VHDL and the Tcl-based Quartus files (SDC, QSF, QIP,
-``_hw.tcl``); other text files are shown plain and binary files are not
-shown. Every identifier is a link to its identifier page, and every line
+Verilog/SystemVerilog, VHDL, the Tcl-based Quartus files (SDC, QSF, QIP,
+``_hw.tcl``) and C/C++ (``.c .h .cpp .hpp .cc .cxx``: HLS sources, Nios
+II/V and HPS software); other text files are shown plain and binary files
+are not shown. Every identifier is a link to its identifier page, and every line
 number is a link to that line.
+
+.. figure:: ../_static/screenshots/c-source.png
+   :alt: C driver source of the neorv32 processor with syntax colouring
+   :width: 100%
+
+   C next to the HDL: the UART driver of the neorv32 processor.
+
+.. figure:: ../_static/screenshots/c-ident.png
+   :alt: Identifier page of the C function neorv32_uart_setup with its
+         definition and the files that call it
+   :width: 100%
+
+   A C function: its definition (not the prototype in the header) and
+   every file that calls it.
 
 .. figure:: ../_static/screenshots/source-file.png
    :alt: Verilog file with syntax colouring and line numbers

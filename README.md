@@ -81,7 +81,8 @@ next one. lutshark-index is designed to produce that evidence:
 |---|---|
 | **Browse like Elixir** | Every repository in `[repos] root` is a project. Switch between `latest`, branches, tags and recent commits in one click; open any commit by id. In a file, the version panel lists only the commits that changed it. |
 | **Cross-references** | Every identifier is a link. Its page lists declarations and every referencing line, grouped by file and coloured by confidence. Opening a file from it marks all uses of the identifier with a bar and a ruler. |
-| **Syntax colouring** | Verilog/SystemVerilog, VHDL and the Tcl-based Quartus files (SDC, QSF, QIP, `_hw.tcl`). |
+| **Syntax colouring** | Verilog/SystemVerilog, VHDL, the Tcl-based Quartus files (SDC, QSF, QIP, `_hw.tcl`) and C/C++ (HLS, Nios II/V and HPS software). |
+| **C and C++** | HLS sources and processor software next to the HDL: macros, types, enumerators and function definitions are declarations, calls link to them (heuristic, no preprocessor); C names never link to HDL names. |
 | **Tcl sandbox** | SDC/QSF files are *executed* in an own sandboxed Tcl interpreter (no `tclsh`, no Quartus, allow-listed commands only). The *Evaluated* view shows each line as Quartus sees it: variables substituted, loops unrolled. Constraints become references to the ports of the top-level entity; `create_clock` declares clocks. |
 | **Compare versions** | Any two versions: commits in between (message, author, date), changed files with line counts, and per-file diffs side by side or unified, with colouring and links. |
 | **Markdown and images** | READMEs and `.md` files rendered like on GitHub, safely: raw HTML shown as text, images of the repository shown, remote images never loaded, links kept inside the browser. Image files open as pictures. |
@@ -148,6 +149,8 @@ the [use cases](docs/user/use-cases.rst).
 | ![Thread marked as a failed finding for ADV_ARC.1 and ADV_IMP.1](docs/_static/screenshots/finding-thread.png) | ![Form with verdicts and CC 3.1 R5 components](docs/_static/screenshots/finding-form.png) |
 | **Report for the evaluation (print to PDF)** | **Choosing what goes into a report** |
 | ![Printable report with verdict summary and components](docs/_static/screenshots/report-html.png) | ![Report selection form](docs/_static/screenshots/report-form.png) |
+| **C next to the HDL (neorv32 UART driver)** | **A C function and its callers** |
+| ![C source with syntax colouring](docs/_static/screenshots/c-source.png) | ![Identifier page of a C function](docs/_static/screenshots/c-ident.png) |
 | **Symbol search** | **Coverage of a version** |
 | ![Search results](docs/_static/screenshots/search.png) | ![Coverage report of one version](docs/_static/screenshots/coverage-report.png) |
 | **Projects** | **Login (local users)** |
@@ -156,9 +159,9 @@ the [use cases](docs/user/use-cases.rst).
 ## Status
 
 Working today: browsing, syntax colouring, the lexical cross-reference
-index (Elixir-style: declarations by pattern, references by name, always
-`heuristic` or `unresolved`), the Tcl sandbox with constraint and clock
-references, comparing versions, the Markdown viewer, coverage reports,
+index for HDL and C/C++ (Elixir-style: declarations by pattern,
+references by name, always `heuristic` or `unresolved`), the Tcl sandbox
+with constraint and clock references, comparing versions, the Markdown viewer, coverage reports,
 review comments, findings tagged with Common Criteria components,
 reports in Markdown and print-ready HTML,
 a persistent SQLite store with automatic schema migrations,
@@ -169,8 +172,7 @@ Prime Lite 25.1) and on several public Quartus repositories.
 
 Not yet: semantic HDL frontends (elaboration, drivers vs. loads,
 `include` links; the SystemVerilog backend is an open decision,
-ADR-0003), Platform Designer navigation (`.qsys`, `.ip`), C/C++ support
-for HLS and soft-processor code.
+ADR-0003) and Platform Designer navigation (`.qsys`, `.ip`).
 
 ## Try the demo
 
@@ -193,6 +195,7 @@ The demo indexes:
 | `lutshark-index` | this repository: its test fixtures are three Quartus projects (plain Verilog, nested Platform Designer systems, Cyclone V HPS) |
 | [verilog-ethernet](https://github.com/alexforencich/verilog-ethernet) | a large Verilog code base |
 | [neorv32-setups](https://github.com/stnolting/neorv32-setups) | VHDL processor setups for several boards, Platform Designer components |
+| [neorv32](https://github.com/stnolting/neorv32) | the RISC-V processor itself: VHDL core and its C software library, linked by the C/C++ index |
 | [fpga-partial-reconfig](https://github.com/intel/fpga-partial-reconfig) | Intel partial-reconfiguration reference designs |
 | [arrow-sockit-ghrd](https://github.com/arrow-socfpga/arrow-sockit-ghrd) | a Cyclone V SoC golden hardware reference design |
 | [VHDL-SDRAM-Controller-for-DE10-Lite](https://github.com/jmueller209/VHDL-SDRAM-Controller-for-DE10-Lite-FPGA-Board) | VHDL with SDC/QSF constraints |

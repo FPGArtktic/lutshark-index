@@ -16,11 +16,15 @@
 //!   detail says which). Nothing produced here is `Resolved` or `Exact`.
 //! * Tcl-based files only yield mentions (`ReferenceKind::Use`); no
 //!   constraint relation is claimed (ADR-0002, ADR-0005).
+//! * C/C++ names are linked only to C/C++ declarations, and HDL and Tcl
+//!   names only to HDL declarations: software and hardware share names by
+//!   accident, not by meaning.
 //! * Every input file gets a coverage entry, `partial` with the reason
 //!   that only a lexical index was built.
 //!
 //! The same lexers drive syntax highlighting in the web UI ([`highlight`]).
 
+pub mod c;
 pub mod tcl;
 mod token;
 pub mod verilog;
@@ -81,6 +85,7 @@ enum Family {
     Verilog,
     Vhdl,
     Tcl,
+    C,
 }
 
 fn family(lang: Language) -> Option<Family> {
@@ -90,8 +95,16 @@ fn family(lang: Language) -> Option<Family> {
         Language::Sdc | Language::Qsf | Language::Qip | Language::HwTcl | Language::Tcl => {
             Some(Family::Tcl)
         }
+        Language::C | Language::Cpp => Some(Family::C),
         _ => None,
     }
+}
+
+/// Hardware description and constraints, or software. Names are linked
+/// only within one domain: a C function and a Verilog net that share a
+/// name are unrelated.
+fn software(lang: Language) -> bool {
+    family(lang) == Some(Family::C)
 }
 
 /// Tokens of `src` for syntax highlighting, if the language is supported.
@@ -101,6 +114,7 @@ pub fn highlight(lang: Language, src: &str) -> Option<Vec<Tok>> {
         Family::Verilog => verilog::lex(src),
         Family::Vhdl => vhdl::lex(src),
         Family::Tcl => tcl::lex(src),
+        Family::C => c::lex(src),
     })
 }
 
@@ -111,6 +125,7 @@ pub fn analyse(lang: Language, src: &str) -> Option<FileFacts> {
         Family::Verilog => verilog::analyse(src),
         Family::Vhdl => vhdl::analyse(src),
         Family::Tcl => tcl::analyse(src),
+        Family::C => c::analyse(src),
     })
 }
 
@@ -179,6 +194,7 @@ fn kind_tag(k: SymbolKind) -> &'static str {
         SymbolKind::Instance => "instance",
         SymbolKind::Function => "function",
         SymbolKind::Macro => "macro",
+        SymbolKind::Type => "type",
         _ => "symbol",
     }
 }
@@ -217,6 +233,8 @@ impl Frontend for LexicalFrontend {
             let facts = analyse(lang, &text).unwrap_or_default();
             let reason = if family(lang) == Some(Family::Tcl) {
                 "lexical index only: name mentions, no constraint semantics (needs the Tcl sandbox)"
+            } else if family(lang) == Some(Family::C) {
+                "lexical index only: declarations by pattern without preprocessor, references by name (heuristic)"
             } else {
                 "lexical index only: declarations by pattern, references by name (heuristic, no elaboration)"
             };
@@ -279,9 +297,15 @@ impl Frontend for LexicalFrontend {
         // References.
         for (fi, file) in files.iter().enumerate() {
             for m in &file.facts.mentions {
-                let candidates = by_name
+                let all = by_name
                     .get(&name_key(&m.name))
                     .map_or(&[][..], Vec::as_slice);
+                let domain = software(file.lang);
+                let candidates: Vec<(usize, SymbolId)> = all
+                    .iter()
+                    .filter(|(f, _)| files.get(*f).is_some_and(|o| software(o.lang) == domain))
+                    .cloned()
+                    .collect();
                 let same_file: Vec<_> = candidates.iter().filter(|(f, _)| *f == fi).collect();
                 let pool: Vec<&SymbolId> = if m.kind == ReferenceKind::Instantiation {
                     candidates
@@ -403,5 +427,59 @@ mod tests {
                 .iter()
                 .all(|e| matches!(e.status, CoverageStatus::Partial { .. }))
         );
+    }
+}
+
+#[cfg(test)]
+mod c_tests {
+    use super::*;
+    use lutshark_model::{CommitId, SourceFile};
+
+    #[test]
+    fn c_calls_link_to_c_definitions_only() {
+        let input = FrontendInput {
+            commit: CommitId::new("0123456789abcdef0123456789abcdef01234567").unwrap(),
+            files: [
+                ("sw/uart.c", "int uart_init(int baud) { return baud; }\n"),
+                (
+                    "sw/uart.h",
+                    "int uart_init(int baud);\n#define UART_BAUD 115200\n",
+                ),
+                (
+                    "sw/main.c",
+                    "#include \"uart.h\"\nint main(void) { return uart_init(UART_BAUD); }\n",
+                ),
+                ("rtl/top.v", "module top(input uart_init);\nendmodule\n"),
+            ]
+            .iter()
+            .map(|(p, c)| SourceFile {
+                path: RepoPath::new(*p).unwrap(),
+                content: c.as_bytes().to_vec(),
+            })
+            .collect(),
+        };
+        let out = LexicalFrontend::new().index(&input).unwrap();
+        assert_eq!(out.validate(&input), vec![]);
+        let def = out
+            .symbols
+            .iter()
+            .find(|s| s.name == "uart_init" && s.language == Language::C)
+            .unwrap();
+        assert_eq!(def.kind, SymbolKind::Function);
+        assert_eq!(def.location.path.as_str(), "sw/uart.c");
+        let call = out
+            .references
+            .iter()
+            .find(|r| {
+                r.location.path.as_str() == "sw/main.c"
+                    && r.location.start.line() == 2
+                    && matches!(&r.target, ReferenceTarget::Symbol { id } if id == &def.id)
+            })
+            .expect("the call links to the C definition, not the Verilog port");
+        assert_eq!(call.confidence, Confidence::Heuristic);
+        let mac = out.symbols.iter().find(|s| s.name == "UART_BAUD").unwrap();
+        assert_eq!(mac.kind, SymbolKind::Macro);
+        assert!(out.coverage.entries.iter().any(|e| e.path.as_str() == "sw/main.c"
+            && matches!(&e.status, CoverageStatus::Partial { reason } if reason.contains("without preprocessor"))));
     }
 }

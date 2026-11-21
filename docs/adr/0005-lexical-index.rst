@@ -41,6 +41,28 @@ Add ``lutshark-lexical``, a frontend that works like Elixir and ctags:
   exists it will take those files and the lexical index remains for
   highlighting and as a fallback.
 
+Amendment: C and C++ (2026-11-21)
+---------------------------------
+
+The owner requires C/C++ support (HLS, Nios II/V and HPS software often
+sit next to the HDL). ``Language::C`` (``.c``, ``.h``) and
+``Language::Cpp`` (``.cpp .hpp .cc .cxx .hh .hxx``) use the same lexical
+approach, with ``SymbolKind::Type`` for type names:
+
+* declarations: ``#define`` macros, named ``struct``/``union``/``enum``/
+  ``class`` bodies, ``typedef`` and ``using`` aliases, enumerators, and
+  function definitions at file, namespace, ``extern "C"`` or class scope;
+* prototypes are not declarations, as in ctags' defaults, because a
+  prototype in a header next to the definition would make every call
+  ambiguous;
+* member names after ``.`` and ``->`` are not mentions (members are not
+  indexed); preprocessor lines yield mentions but never change the scope
+  structure, so braces in macros cannot confuse it;
+* C/C++ mentions link only to C/C++ declarations and HDL/Tcl mentions only
+  to HDL declarations;
+* matching stays case-insensitive like the rest of the index, so ``Foo``
+  and ``foo`` in C can be reported as ambiguous.
+
 Consequences
 ------------
 

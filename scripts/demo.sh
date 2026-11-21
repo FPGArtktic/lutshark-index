@@ -31,10 +31,12 @@ NAME=${NAME:-lutshark-demo}
 VOLUME=${VOLUME:-lutshark-demo-data}
 REPOS=$ROOT/demo/repos
 
-# name, URL, branch: public Quartus projects, cloned as they are upstream.
+# name, URL, branch: public Quartus projects (and the neorv32 processor,
+# VHDL with its C library), cloned as they are upstream.
 EXAMPLES=(
     "verilog-ethernet https://github.com/alexforencich/verilog-ethernet master"
     "neorv32-setups https://github.com/stnolting/neorv32-setups main"
+    "neorv32 https://github.com/stnolting/neorv32 main"
     "fpga-partial-reconfig https://github.com/intel/fpga-partial-reconfig master"
     "arrow-sockit-ghrd https://github.com/arrow-socfpga/arrow-sockit-ghrd sockit-ghrd-19.1"
     "VHDL-SDRAM-Controller-for-DE10-Lite-FPGA-Board https://github.com/jmueller209/VHDL-SDRAM-Controller-for-DE10-Lite-FPGA-Board main"

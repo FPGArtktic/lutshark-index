@@ -108,6 +108,15 @@ What produces which links today:
   (ADR-0005), Elixir-style: declarations found by pattern, references by
   name, always ``heuristic`` or ``unresolved`` and the file reported as
   ``partial``.
+* **C and C++**: the same lexical index, for HLS sources and Nios II/V
+  or HPS software next to the HDL: ``#define`` macros, ``struct``,
+  ``union``, ``enum`` and ``class`` names, ``typedef`` and ``using``
+  aliases, enumerators and function definitions, without a preprocessor.
+  C/C++ names link only to C/C++ declarations, and HDL names only to HDL
+  declarations, because software and hardware share names by accident.
+  Prototypes are not declarations (a call would otherwise be ambiguous
+  between the header and the definition), and member names after ``.``
+  and ``->`` are not linked.
 * **Semantic HDL frontends** (elaboration, drivers and loads) and
   **Platform Designer** files (``.qsys``, ``.ip``) are not implemented yet;
   ``.qsys`` and ``.ip`` files are reported as ``skipped``.
