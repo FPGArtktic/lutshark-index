@@ -103,9 +103,14 @@ async fn security_headers(mut res: Response) -> Response {
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
+    // Nothing to other sites, but this server sees where a request comes
+    // from. With "no-referrer" browsers send `Origin: null` on every form
+    // POST, and over plain HTTP to a non-local address they send no
+    // Sec-Fetch-Site either, so the same-origin check (comments) refused
+    // every form.
     h.insert(
         header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
+        HeaderValue::from_static("same-origin"),
     );
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     res

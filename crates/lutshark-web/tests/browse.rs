@@ -1077,3 +1077,46 @@ async fn reports_quote_the_code_and_state_where_it_comes_from() {
     let (status, _, _) = get(&viewer, "/p/demo/report?format=md").await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+/// A browser on plain HTTP to a non-local address sends no Sec-Fetch-Site,
+/// only `Origin`; with `Referrer-Policy: no-referrer` that origin is
+/// `null` and every comment was refused. Pages now ask for the real origin
+/// (same-origin policy), and a matching origin is accepted.
+#[tokio::test]
+async fn comments_work_over_plain_http_without_fetch_metadata() {
+    let (app, _) = app("plain-http", Role::Auditor);
+    let file = "/p/demo/v1.0/source/rtl/top.v";
+    let (_, headers, draft) = get(&app, &format!("{file}?comment=1")).await;
+    assert_eq!(headers["referrer-policy"], "same-origin");
+    let body = format!(
+        "commit={}&path=rtl%2Ftop.v&start=1&end=1&body=hello&back={}",
+        hidden(&draft, "commit"),
+        urlencode(file)
+    );
+    let send = |origin: &'static str| {
+        let app = app.clone();
+        let body = body.clone();
+        async move {
+            app.oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/p/demo/comment")
+                    .header(header::HOST, "192.168.1.10:8080")
+                    .header(header::ORIGIN, origin)
+                    .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .status()
+        }
+    };
+    assert_eq!(
+        send("http://192.168.1.10:8080").await,
+        StatusCode::SEE_OTHER
+    );
+    // `null` also comes from sandboxed frames of other sites: still refused.
+    assert_eq!(send("null").await, StatusCode::FORBIDDEN);
+    assert_eq!(send("http://evil.example").await, StatusCode::FORBIDDEN);
+}

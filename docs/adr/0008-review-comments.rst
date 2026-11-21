@@ -55,6 +55,15 @@ the host. Requests with neither header do not come from a current browser
 and pass on to the permission check. This protects mode ``none``, where
 no ``SameSite=Strict`` session cookie exists, without a token store.
 
+Amendment (2026-11-21): browsers send ``Sec-Fetch-Site`` only to secure
+origins (HTTPS or localhost), so over plain HTTP to another address only
+``Origin`` is checked. The pages used ``Referrer-Policy: no-referrer``,
+under which browsers send ``Origin: null`` on form posts, and every form
+was refused. Pages now send ``Referrer-Policy: same-origin``: the server
+sees the real origin of its own pages, other sites still get neither a
+referrer nor an origin. ``Origin: null`` stays refused, because sandboxed
+frames of other sites send it too.
+
 Alternatives considered
 -----------------------
 
