@@ -289,15 +289,16 @@ pub(super) fn thread_card(t: &Thread, ctx: &Ctx<'_>, note: &str) -> String {
              <textarea name=\"body\" required maxlength=\"{max}\" rows=\"2\" placeholder=\"Reply\u{2026}\"></textarea>\
              <div class=\"actions\"><button class=\"btn small\" type=\"submit\">Reply</button>\
              <button class=\"btn small ghost\" type=\"submit\" formaction=\"/review/{id}/{verb}\" formnovalidate>{label}</button>\
-             <a class=\"btn small ghost\" href=\"{finding}\">{finding_label}</a></div></form>",
+             <a class=\"btn small ghost\" href=\"{finding}\" title=\"Classify this thread as a security \
+             evaluation finding: a verdict and the Common Criteria components it is evidence for\">{finding_label}</a></div></form>",
             id = t.id,
             back = hidden_back(ctx),
             max = review::MAX_BODY_BYTES,
             finding = escape(&super::findings::finding_url(t.id, ctx.back)),
             finding_label = if finding.is_some() {
-                "Change finding\u{2026}"
+                "Change Common Criteria finding\u{2026}"
             } else {
-                "Mark as finding\u{2026}"
+                "Mark as Common Criteria finding\u{2026}"
             },
         );
     }
@@ -644,7 +645,7 @@ pub(super) async fn project_comments(
     let counts = [
         ("open", "Open", open),
         ("resolved", "Resolved", threads.len() - open),
-        ("findings", "Findings", findings),
+        ("findings", "CC findings", findings),
         ("all", "All", threads.len()),
     ];
     let mut tabs = String::from("<div class=\"tabs\">");

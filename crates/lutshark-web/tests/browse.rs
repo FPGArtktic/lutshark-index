@@ -896,7 +896,7 @@ async fn a_thread_becomes_a_finding_with_cc_components() {
 
     // The thread offers the form; the form lists every catalogue.
     let (_, _, page) = get(&app, file).await;
-    assert!(page.contains("Mark as finding"), "{page}");
+    assert!(page.contains("Mark as Common Criteria finding"), "{page}");
     let (status, _, form) = get(
         &app,
         "/review/1/finding?back=%2Fp%2Fdemo%2Fv1.0%2Fsource%2Ftop.sdc",
@@ -952,7 +952,7 @@ async fn a_thread_becomes_a_finding_with_cc_components() {
     // The findings tab and its component filter.
     let (_, _, list) = get(&app, "/p/demo/comments?state=findings").await;
     assert!(
-        list.contains("Findings (1)") && list.contains("id=\"T1\""),
+        list.contains("CC findings (1)") && list.contains("id=\"T1\""),
         "{list}"
     );
     let (_, _, only) = get(&app, "/p/demo/comments?state=findings&component=ALC_TDA.1").await;

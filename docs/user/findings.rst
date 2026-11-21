@@ -25,7 +25,8 @@ them, ``comment`` to classify (roles ``auditor`` and ``admin``).
 Classifying a thread
 --------------------
 
-1. Click **Mark as finding…** (or **Change finding…**) under a thread.
+1. Click **Mark as Common Criteria finding…** (or **Change Common
+   Criteria finding…**) under a thread.
 2. Choose a verdict, or leave *not decided*.
 3. Tick the components. Each catalogue is a collapsible section with its
    families; the family description says what the family is about.
@@ -72,7 +73,7 @@ earlier classifications.
 The findings of a project
 -------------------------
 
-The **Findings** tab of the project comment list (``/p/<project>/comments``)
+The **CC findings** tab of the project comment list (``/p/<project>/comments``)
 shows only threads that are findings, with the number of findings per
 verdict and every component used. Click a component to see only the
 findings tagged with it; that is the evidence for one assurance component.

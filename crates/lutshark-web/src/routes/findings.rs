@@ -365,7 +365,7 @@ pub(super) async fn finding_page(
     };
     let a = &t.anchor;
     let body = format!(
-        "<div class=\"toolbar\"><h1 class=\"crumbs\"><a href=\"{}\">{}</a> / finding</h1></div>\
+        "<div class=\"toolbar\"><h1 class=\"crumbs\"><a href=\"{}\">{}</a> / Common Criteria finding</h1></div>\
          <p class=\"muted\">{} at {} \u{b7} <a href=\"{}\">open the thread</a> \u{b7} <a href=\"/criteria\">catalogues</a></p>\
          <div class=\"comments\">{}</div>{}",
         escape(&super::comments::list_url(&a.project)),
@@ -378,7 +378,7 @@ pub(super) async fn finding_page(
     );
     let mut c = chrome(&state, &headers, Nav::Projects, "/projects");
     c.principal = Some(&principal);
-    Html(page("Finding", &c, &body)).into_response()
+    Html(page("Common Criteria finding", &c, &body)).into_response()
 }
 
 /// Decodes one `application/x-www-form-urlencoded` component.
