@@ -39,6 +39,8 @@ Where things are
    The Rust workspace. One crate per subsystem: ``lutshark-model``
    (core types and the ``Frontend`` trait), ``lutshark-hdl-verilog``,
    ``lutshark-hdl-vhdl``, ``lutshark-tcl`` (the Tcl sandbox),
+   ``lutshark-lexical`` (the lexical index), ``lutshark-qsys`` (Platform
+   Designer files),
    ``lutshark-store``, ``lutshark-auth`` and ``lutshark-web`` (the
    ``lutshark`` binary).
 

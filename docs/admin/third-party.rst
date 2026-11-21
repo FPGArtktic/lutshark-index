@@ -27,6 +27,9 @@ rusqlite, SQLite
    compiles the SQLite C library (public domain) into the binary, so the
    version is the same on every system and no system library is used
    (ADR-0007).
+quick-xml
+   Reader of Platform Designer ``.qsys`` files (MIT). No DTD processing,
+   no external entities (ADR-0011).
 axum, tokio, hyper
    HTTP server stack (MIT).
 

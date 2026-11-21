@@ -61,6 +61,12 @@ L:	https://github.com/FPGArtktic/lutshark-index/issues
 S:	Maintained
 F:	crates/lutshark-lexical/
 
+PLATFORM DESIGNER FRONTEND
+M:	Mateusz Okulanis <FPGArtktic@outlook.com>
+L:	https://github.com/FPGArtktic/lutshark-index/issues
+S:	Maintained
+F:	crates/lutshark-qsys/
+
 GIT REPOSITORY ACCESS
 M:	Mateusz Okulanis <FPGArtktic@outlook.com>
 L:	https://github.com/FPGArtktic/lutshark-index/issues

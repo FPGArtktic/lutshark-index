@@ -13,6 +13,7 @@ members = [
   "crates/lutshark-web",
   "crates/lutshark-git",
   "crates/lutshark-lexical",
+  "crates/lutshark-qsys",
 ]
 
 [workspace.package]
@@ -36,6 +37,7 @@ lutshark-lexical = { path = "crates/lutshark-lexical" }
 lutshark-tcl = { path = "crates/lutshark-tcl" }
 lutshark-hdl-verilog = { path = "crates/lutshark-hdl-verilog" }
 lutshark-hdl-vhdl = { path = "crates/lutshark-hdl-vhdl" }
+lutshark-qsys = { path = "crates/lutshark-qsys" }
 
 # External crates. Every addition is justified in its commit message and
 # must pass `cargo deny check`.
@@ -50,6 +52,10 @@ http-body-util = "0.1"
 similar = { version = "3", default-features = false, features = ["std", "text"] }
 # Markdown rendering (no default features: no CLI, only the HTML writer).
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+# XML reader for Platform Designer .qsys files (ADR-0011). Pull parser
+# on the in-memory text: no DTD processing, no external entities, only
+# the predefined entities are decoded. No default features.
+quick-xml = { version = "0.42", default-features = false }
 rcgen = { version = "0.13", default-features = false, features = ["aws_lc_rs", "pem"] }
 # TLS: aws-lc-rs is the only crypto provider (hybrid post-quantum key
 # exchange X25519MLKEM768); ring is deliberately not enabled.

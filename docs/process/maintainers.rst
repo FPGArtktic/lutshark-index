@@ -81,7 +81,7 @@ approve it.
 
 The subsystem names in commit subjects (:doc:`submitting-patches`)
 correspond to these entries: ``model``, ``hdl-verilog``, ``hdl-vhdl``,
-``lexical``, ``tcl``, ``git``, ``store``, ``auth`` and ``web`` to the crate entries, ``docs``
+``lexical``, ``qsys``, ``tcl``, ``git``, ``store``, ``auth`` and ``web`` to the crate entries, ``docs``
 to ``DOCUMENTATION``, and ``ci``, ``build`` and ``container`` to
 ``CI AND BUILD``.
 
