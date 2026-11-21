@@ -6,7 +6,7 @@
 use lutshark_model::RepoPath;
 
 use crate::conformance::{TempDir, commit, output};
-use crate::review::{Action, Anchor, EventId, ReviewStore, ThreadId};
+use crate::review::{Action, Anchor, ComponentRef, EventId, ReviewStore, ThreadId, Verdict};
 use crate::{IndexStore, MemoryStore, SqliteStore, StoreError};
 
 /// A store under test; `store` is dropped before its directory.
@@ -140,6 +140,52 @@ fn threads_are_selected_by_project_and_file(f: &Fixture) {
     assert_eq!(ids(Some("none.v")), Vec::<ThreadId>::new());
 }
 
+fn component(id: &str) -> ComponentRef {
+    ComponentRef {
+        catalogue: "CC 3.1 R5".into(),
+        version: "3.1 Revision 5".into(),
+        id: id.into(),
+        title: "Security architecture description".into(),
+    }
+}
+
+fn a_thread_becomes_a_finding_and_back(f: &Fixture) {
+    let s = &f.store;
+    let t = s
+        .open_thread(&anchor("p", "a.v", 1), "debug port open", Some("ann"), 1)
+        .unwrap();
+    let tag = Action::Classify {
+        verdict: Some(Verdict::Fail),
+        components: vec![component("ADV_ARC.1"), component("ADV_IMP.1")],
+    };
+    s.append(t, &tag, Some("ann"), 2).unwrap();
+    assert!(matches!(
+        s.append(t, &tag, Some("ann"), 3),
+        Err(StoreError::Rejected(_))
+    ));
+    let got = s.thread(t).unwrap().unwrap();
+    let finding = got.finding().unwrap();
+    assert_eq!(finding.verdict, Some(Verdict::Fail));
+    assert_eq!(finding.components[1].id, "ADV_IMP.1");
+    s.append(
+        t,
+        &Action::Classify {
+            verdict: None,
+            components: vec![],
+        },
+        Some("bob"),
+        4,
+    )
+    .unwrap();
+    let got = s.thread(t).unwrap().unwrap();
+    assert_eq!(got.finding(), None);
+    assert_eq!(
+        got.events.len(),
+        3,
+        "the history keeps both classifications"
+    );
+}
+
 macro_rules! suite {
     ($store:ident) => {
         mod $store {
@@ -150,6 +196,10 @@ macro_rules! suite {
             #[test]
             fn invalid_actions_are_refused_and_not_stored() {
                 super::invalid_actions_are_refused_and_not_stored(&super::$store());
+            }
+            #[test]
+            fn a_thread_becomes_a_finding_and_back() {
+                super::a_thread_becomes_a_finding_and_back(&super::$store());
             }
             #[test]
             fn threads_are_selected_by_project_and_file() {
@@ -167,6 +217,7 @@ fn both_stores_answer_identically() {
     let (m, q) = (memory(), sqlite());
     for f in [&m, &q] {
         a_thread_keeps_its_whole_history(f);
+        a_thread_becomes_a_finding_and_back(f);
     }
     assert_eq!(
         m.store.threads("p", None).unwrap(),
@@ -224,4 +275,49 @@ fn sqlite_migrates_a_version_1_database() {
     let s = SqliteStore::open(&dir.db()).unwrap();
     assert_eq!(s.schema_version().unwrap(), crate::SCHEMA_VERSION);
     s.open_thread(&anchor("p", "a.v", 1), "x", None, 1).unwrap();
+}
+
+#[test]
+fn sqlite_migrates_version_2_review_data_to_findings() {
+    let dir = TempDir::new();
+    {
+        let conn = rusqlite::Connection::open(dir.db()).unwrap();
+        conn.execute_batch(include_str!("sqlite/0001_index.sql"))
+            .unwrap();
+        conn.execute_batch(include_str!("sqlite/0002_review.sql"))
+            .unwrap();
+        conn.execute_batch(
+            "INSERT INTO review_thread VALUES (1, 'p', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'a.v', 1, 1, 'x');
+             INSERT INTO review_event VALUES (1, 1, 10, 'ann', 'comment', NULL, 'first');
+             INSERT INTO review_event VALUES (2, 1, 20, NULL, 'edit', 1, 'second');
+             INSERT INTO review_event VALUES (3, 1, 30, 'bob', 'resolve', NULL, NULL);",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 2).unwrap();
+    }
+    let s = SqliteStore::open(&dir.db()).unwrap();
+    assert_eq!(s.schema_version().unwrap(), crate::SCHEMA_VERSION);
+    let t = s.thread(ThreadId(1)).unwrap().unwrap();
+    assert_eq!(t.comments()[0].body(), "second");
+    assert!(t.resolution().is_some());
+    // New events continue after the old ids; the history stays append-only.
+    let id = s
+        .append(
+            ThreadId(1),
+            &Action::Classify {
+                verdict: Some(Verdict::Pass),
+                components: vec![component("ADV_ARC.1")],
+            },
+            Some("ann"),
+            40,
+        )
+        .unwrap();
+    assert_eq!(id, EventId(4));
+    drop(s);
+    let conn = rusqlite::Connection::open(dir.db()).unwrap();
+    let err = conn
+        .execute("DELETE FROM review_event", [])
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("append-only"), "{err}");
 }

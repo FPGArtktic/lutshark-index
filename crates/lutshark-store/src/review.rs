@@ -7,10 +7,11 @@
 //! ([`Anchor`]), together with the text of those lines at that commit, so
 //! that later versions can tell whether the comment still applies.
 //! Everything done to a thread is an [`Event`] in an append-only log:
-//! comments, edits, deletions, resolving and reopening. The current state
+//! comments, edits, deletions, resolving, reopening and classifying it as
+//! a finding (Common Criteria components and a verdict). The current state
 //! (what a reader sees) is derived from the log ([`Thread::comments`],
-//! [`Thread::resolution`]); nothing is ever changed or removed, so the log
-//! is the audit trail.
+//! [`Thread::resolution`], [`Thread::finding`]); nothing is ever changed or
+//! removed, so the log is the audit trail.
 //!
 //! # Invariants
 //!
@@ -37,6 +38,9 @@ pub const MAX_ANCHOR_LINES: u32 = 1000;
 
 /// Longest excerpt (the anchored lines), in bytes.
 pub const MAX_EXCERPT_BYTES: usize = 256 * 1024;
+
+/// Most components one finding may be tagged with.
+pub const MAX_COMPONENTS: usize = 32;
 
 /// Identifier of a thread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -104,6 +108,83 @@ pub enum Action {
     Resolve,
     /// A resolved thread is open again.
     Reopen,
+    /// The thread is a finding with these components and verdict, from
+    /// now on; no components and no verdict make it a plain thread again.
+    Classify {
+        /// The verdict, if one was given.
+        verdict: Option<Verdict>,
+        /// Components the finding is evidence for, as tagged.
+        components: Vec<ComponentRef>,
+    },
+}
+
+/// The evaluator's verdict on a finding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Verdict {
+    /// The requirement is met.
+    #[serde(rename = "pass")]
+    Pass,
+    /// The requirement is not met.
+    #[serde(rename = "fail")]
+    Fail,
+    /// Not decided yet, or evidence is missing.
+    #[serde(rename = "inconclusive")]
+    Inconclusive,
+    /// The requirement does not apply.
+    #[serde(rename = "n/a")]
+    NotApplicable,
+}
+
+impl Verdict {
+    /// All verdicts, in display order.
+    pub const ALL: [Self; 4] = [
+        Self::Pass,
+        Self::Fail,
+        Self::Inconclusive,
+        Self::NotApplicable,
+    ];
+
+    /// The stored and displayed name.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pass => "pass",
+            Self::Fail => "fail",
+            Self::Inconclusive => "inconclusive",
+            Self::NotApplicable => "n/a",
+        }
+    }
+
+    /// The verdict named `s`.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|v| v.as_str() == s)
+    }
+}
+
+/// A component of a catalogue, as it was when a finding was tagged with
+/// it: later changes of the catalogue do not change what was recorded.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct ComponentRef {
+    /// Catalogue name, e.g. `CC 3.1 R5`.
+    pub catalogue: String,
+    /// Catalogue version.
+    pub version: String,
+    /// Component id, e.g. `ADV_ARC.1`.
+    pub id: String,
+    /// Component title at tagging time.
+    pub title: String,
+}
+
+/// The current classification of a thread.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Finding {
+    /// The verdict, if given.
+    pub verdict: Option<Verdict>,
+    /// Tagged components.
+    pub components: Vec<ComponentRef>,
+    /// When and by whom it was last classified.
+    pub classified: Stamp,
 }
 
 impl Action {
@@ -116,6 +197,7 @@ impl Action {
             Self::Delete { .. } => "delete",
             Self::Resolve => "resolve",
             Self::Reopen => "reopen",
+            Self::Classify { .. } => "classify",
         }
     }
 }
@@ -229,10 +311,33 @@ impl Thread {
                         });
                     }
                 }
-                Action::Resolve | Action::Reopen => {}
+                Action::Resolve | Action::Reopen | Action::Classify { .. } => {}
             }
         }
         out
+    }
+
+    /// The thread's classification as a finding, if it is one now.
+    #[must_use]
+    pub fn finding(&self) -> Option<Finding> {
+        let mut state = None;
+        for e in &self.events {
+            if let Action::Classify {
+                verdict,
+                components,
+            } = &e.action
+            {
+                state = (verdict.is_some() || !components.is_empty()).then(|| Finding {
+                    verdict: *verdict,
+                    components: components.clone(),
+                    classified: Stamp {
+                        at: e.at,
+                        actor: e.actor.clone(),
+                    },
+                });
+            }
+        }
+        state
     }
 
     /// When and by whom the thread was resolved, if it is resolved now.
@@ -320,8 +425,10 @@ pub fn check_anchor(anchor: &Anchor) -> Result<(), StoreError> {
 ///
 /// [`StoreError::Rejected`] if a comment text is empty or too long, an
 /// edit or deletion names no live comment of this thread, an edit does
-/// not change the text, or the thread is already in the state that
-/// resolving or reopening would set.
+/// not change the text, the thread is already in the state that
+/// resolving, reopening or classifying would set, or a classification has
+/// more than [`MAX_COMPONENTS`] components, a component twice or an empty
+/// field.
 pub fn check_action(thread: &Thread, action: &Action) -> Result<(), StoreError> {
     let live = |id: EventId| {
         thread
@@ -347,7 +454,48 @@ pub fn check_action(thread: &Thread, action: &Action) -> Result<(), StoreError> 
             Err(rejected("the thread is not resolved"))
         }
         Action::Resolve | Action::Reopen => Ok(()),
+        Action::Classify {
+            verdict,
+            components,
+        } => check_classification(thread, *verdict, components),
     }
+}
+
+fn check_classification(
+    thread: &Thread,
+    verdict: Option<Verdict>,
+    components: &[ComponentRef],
+) -> Result<(), StoreError> {
+    if components.len() > MAX_COMPONENTS {
+        return Err(rejected(format!(
+            "a finding has at most {MAX_COMPONENTS} components"
+        )));
+    }
+    for (i, c) in components.iter().enumerate() {
+        if [&c.catalogue, &c.version, &c.id, &c.title]
+            .iter()
+            .any(|f| f.trim().is_empty() || f.len() > 512)
+        {
+            return Err(rejected(
+                "a component needs a catalogue, version, id and title",
+            ));
+        }
+        if components[..i]
+            .iter()
+            .any(|o| (&o.catalogue, &o.version, &o.id) == (&c.catalogue, &c.version, &c.id))
+        {
+            return Err(rejected(format!("component {} is tagged twice", c.id)));
+        }
+    }
+    let current = thread.finding();
+    let unchanged = match &current {
+        Some(f) => f.verdict == verdict && f.components == components,
+        None => verdict.is_none() && components.is_empty(),
+    };
+    if unchanged {
+        return Err(rejected("the classification is unchanged"));
+    }
+    Ok(())
 }
 
 /// Storage of review threads.
@@ -514,6 +662,71 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    fn adv(id: &str) -> ComponentRef {
+        ComponentRef {
+            catalogue: "CC 3.1 R5".into(),
+            version: "3.1 R5".into(),
+            id: id.into(),
+            title: "t".into(),
+        }
+    }
+
+    fn classify(verdict: Option<Verdict>, ids: &[&str]) -> Action {
+        Action::Classify {
+            verdict,
+            components: ids.iter().map(|i| adv(i)).collect(),
+        }
+    }
+
+    #[test]
+    fn the_last_classification_is_the_finding() {
+        let t = thread(vec![
+            ev(1, "ann", comment("x")),
+            ev(
+                2,
+                "ann",
+                classify(Some(Verdict::Inconclusive), &["ADV_ARC.1"]),
+            ),
+            ev(
+                3,
+                "bob",
+                classify(Some(Verdict::Fail), &["ADV_ARC.1", "ADV_IMP.1"]),
+            ),
+        ]);
+        let f = t.finding().unwrap();
+        assert_eq!(f.verdict, Some(Verdict::Fail));
+        assert_eq!(f.components.len(), 2);
+        assert_eq!(f.classified.actor.as_deref(), Some("bob"));
+        assert_eq!(t.comments().len(), 1);
+
+        let cleared = thread(vec![
+            ev(1, "ann", comment("x")),
+            ev(2, "ann", classify(Some(Verdict::Pass), &[])),
+            ev(3, "ann", classify(None, &[])),
+        ]);
+        assert_eq!(cleared.finding(), None);
+    }
+
+    #[test]
+    fn classifications_are_checked() {
+        let t = thread(vec![
+            ev(1, "ann", comment("x")),
+            ev(2, "ann", classify(Some(Verdict::Pass), &["ADV_ARC.1"])),
+        ]);
+        let refused = |a: Action| matches!(check_action(&t, &a), Err(StoreError::Rejected(_)));
+        assert!(refused(classify(Some(Verdict::Pass), &["ADV_ARC.1"])));
+        assert!(refused(classify(None, &["ADV_IMP.1", "ADV_IMP.1"])));
+        let many: Vec<String> = (0..=MAX_COMPONENTS).map(|i| format!("X.{i}")).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert!(refused(classify(None, &many)));
+        assert!(!refused(classify(Some(Verdict::Fail), &["ADV_ARC.1"])));
+        assert!(!refused(classify(None, &[])));
+        let plain = thread(vec![ev(1, "ann", comment("x"))]);
+        assert!(check_action(&plain, &classify(None, &[])).is_err());
+        assert_eq!(Verdict::parse("n/a"), Some(Verdict::NotApplicable));
+        assert_eq!(serde_json::to_value(Verdict::NotApplicable).unwrap(), "n/a");
     }
 
     #[test]

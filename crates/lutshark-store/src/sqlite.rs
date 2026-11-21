@@ -41,10 +41,11 @@ use crate::{Identifier, IndexStore, StoreError};
 const MIGRATIONS: &[&str] = &[
     include_str!("sqlite/0001_index.sql"),
     include_str!("sqlite/0002_review.sql"),
+    include_str!("sqlite/0003_findings.sql"),
 ];
 
 /// Schema version this build reads and writes.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// Read-only connections; queries of concurrent requests run in parallel.
 const READERS: usize = 4;
@@ -172,13 +173,30 @@ fn migrate(conn: &mut Connection) -> Result<(), StoreError> {
             supported: SCHEMA_VERSION,
         });
     }
-    for (step, sql) in (found..).zip(MIGRATIONS.iter().skip(found as usize)) {
-        let tx = conn.transaction()?;
-        tx.execute_batch(sql)?;
-        tx.pragma_update(None, "user_version", step + 1)?;
-        tx.commit()?;
-    }
-    Ok(())
+    // Migrations may rebuild tables, which needs foreign keys off (they
+    // cannot be switched inside a transaction); each step is committed only
+    // if the foreign keys still hold.
+    conn.pragma_update(None, "foreign_keys", false)?;
+    let result = (|| {
+        for (step, sql) in (found..).zip(MIGRATIONS.iter().skip(found as usize)) {
+            let tx = conn.transaction()?;
+            tx.execute_batch(sql)?;
+            let broken: Option<String> = tx
+                .query_row("PRAGMA foreign_key_check", [], |r| r.get(0))
+                .optional()?;
+            if let Some(table) = broken {
+                return Err(StoreError::Database(format!(
+                    "migration {} breaks a foreign key of table {table}",
+                    step + 1
+                )));
+            }
+            tx.pragma_update(None, "user_version", step + 1)?;
+            tx.commit()?;
+        }
+        Ok(())
+    })();
+    conn.pragma_update(None, "foreign_keys", true)?;
+    result
 }
 
 impl SqliteStore {
@@ -684,7 +702,7 @@ fn load_threads(
         }
     }
     let mut stmt = conn.prepare_cached(
-        "SELECT id, at, actor, action, comment_id, body FROM review_event \
+        "SELECT id, at, actor, action, comment_id, body, data FROM review_event \
          WHERE thread_id = ?1 ORDER BY id",
     )?;
     for t in &mut threads {
@@ -693,12 +711,20 @@ fn load_threads(
             let name: String = r.get(3)?;
             let comment = r.get::<_, Option<i64>>(4)?.map(EventId);
             let body: Option<String> = r.get(5)?;
-            let action = match (name.as_str(), comment, body) {
-                ("comment", None, Some(body)) => Action::Comment { body },
-                ("edit", Some(comment), Some(body)) => Action::Edit { comment, body },
-                ("delete", Some(comment), None) => Action::Delete { comment },
-                ("resolve", None, None) => Action::Resolve,
-                ("reopen", None, None) => Action::Reopen,
+            let data: Option<String> = r.get(6)?;
+            let action = match (name.as_str(), comment, body, data) {
+                ("comment", None, Some(body), None) => Action::Comment { body },
+                ("edit", Some(comment), Some(body), None) => Action::Edit { comment, body },
+                ("delete", Some(comment), None, None) => Action::Delete { comment },
+                ("resolve", None, None, None) => Action::Resolve,
+                ("reopen", None, None, None) => Action::Reopen,
+                ("classify", None, None, Some(data)) => {
+                    let c: Classification = from_json(&data)?;
+                    Action::Classify {
+                        verdict: c.verdict,
+                        components: c.components,
+                    }
+                }
                 _ => {
                     return Err(StoreError::Database(format!(
                         "malformed review event {}",
@@ -717,6 +743,13 @@ fn load_threads(
     Ok(threads)
 }
 
+/// The payload of a `classify` event, as stored in `data`.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Classification {
+    verdict: Option<review::Verdict>,
+    components: Vec<review::ComponentRef>,
+}
+
 fn insert_event(
     tx: &Transaction<'_>,
     thread: ThreadId,
@@ -724,16 +757,27 @@ fn insert_event(
     actor: Option<&str>,
     at: i64,
 ) -> Result<EventId, StoreError> {
-    let (comment, body) = match action {
-        Action::Comment { body } => (None, Some(body.as_str())),
-        Action::Edit { comment, body } => (Some(comment.0), Some(body.as_str())),
-        Action::Delete { comment } => (Some(comment.0), None),
-        Action::Resolve | Action::Reopen => (None, None),
+    let (comment, body, data) = match action {
+        Action::Comment { body } => (None, Some(body.as_str()), None),
+        Action::Edit { comment, body } => (Some(comment.0), Some(body.as_str()), None),
+        Action::Delete { comment } => (Some(comment.0), None, None),
+        Action::Resolve | Action::Reopen => (None, None, None),
+        Action::Classify {
+            verdict,
+            components,
+        } => (
+            None,
+            None,
+            Some(to_json(&Classification {
+                verdict: *verdict,
+                components: components.clone(),
+            })?),
+        ),
     };
     tx.execute(
-        "INSERT INTO review_event (thread_id, at, actor, action, comment_id, body) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![thread.0, at, actor, action.name(), comment, body],
+        "INSERT INTO review_event (thread_id, at, actor, action, comment_id, body, data) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![thread.0, at, actor, action.name(), comment, body, data],
     )?;
     Ok(EventId(tx.last_insert_rowid()))
 }

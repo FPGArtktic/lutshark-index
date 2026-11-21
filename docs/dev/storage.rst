@@ -59,7 +59,11 @@ Migrations
 The schema lives in ``crates/lutshark-store/src/sqlite/NNNN_name.sql``.
 Opening the store applies every migration the database has not seen, each
 in its own transaction, and records the number in ``PRAGMA user_version``.
-Released migration files are never edited; a change is a new file. A
+Migrations run with foreign keys off, as SQLite's procedure for
+rebuilding a table requires, and each is committed only if
+``PRAGMA foreign_key_check`` reports nothing; foreign keys are switched on
+again afterwards. Released migration files are never edited; a change is
+a new file. A
 database with a higher version than the build knows is refused with
 ``StoreError::SchemaTooNew`` and not modified, so running an older image
 against a migrated volume fails loudly instead of corrupting it.
@@ -107,10 +111,12 @@ comments (:doc:`/user/comments`, ADR-0008) in the same database. A
 ``review_thread`` row is the anchor: project, commit, path, line range and
 the text of those lines. Everything done to a thread is a
 ``review_event`` row: ``comment``, ``edit`` and ``delete`` (naming the
-comment, which is the id of the event that posted it), ``resolve`` and
-``reopen``. The state a reader sees (current texts, deleted comments,
-resolved or open) is derived from the events in id order by
-``Thread::comments`` and ``Thread::resolution``.
+comment, which is the id of the event that posted it), ``resolve``,
+``reopen`` and ``classify`` (a finding's verdict and components as JSON in
+``data``, schema version 3, ADR-0009). The state a reader sees (current
+texts, deleted comments, resolved or open, the current finding) is derived
+from the events in id order by ``Thread::comments``,
+``Thread::resolution`` and ``Thread::finding``.
 
 * Rows are never changed or deleted. Triggers refuse ``UPDATE`` and
   ``DELETE`` on both tables, so even a bug, or someone with the database
@@ -131,3 +137,10 @@ The conformance suite ``conformance_review.rs`` runs against both stores.
 .. literalinclude:: ../../crates/lutshark-store/src/sqlite/0002_review.sql
    :language: sql
    :lines: 16-
+
+Migration 0003 rebuilds ``review_event`` for the ``classify`` action (a
+``CHECK`` constraint cannot be altered in SQLite):
+
+.. literalinclude:: ../../crates/lutshark-store/src/sqlite/0003_findings.sql
+   :language: sql
+   :lines: 17-
