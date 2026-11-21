@@ -344,7 +344,7 @@ Review comments
 
 Auditors and admins see the review threads of a file below the lines they
 are about, a **+** next to each line number to start one, and
-**Comments** in the toolbar for all threads of the project. See
+**Security Evaluation Comments** in the toolbar for all threads of the project. See
 :doc:`comments`.
 
 Coverage

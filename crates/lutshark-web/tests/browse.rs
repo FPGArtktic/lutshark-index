@@ -674,7 +674,7 @@ async fn review_comments_from_first_comment_to_resolution() {
         page.contains("class=\"addc\" href=\"?comment=2#new\""),
         "{page}"
     );
-    assert!(page.contains(">Comments</a>"));
+    assert!(page.contains(">Security Evaluation Comments</a>"));
 
     // `+` opens the form below the line, anchored to the commit shown.
     let (_, _, draft) = get(&app, &format!("{file}?comment=1-2")).await;
@@ -850,7 +850,7 @@ async fn viewers_neither_see_nor_write_comments() {
     let (app, review) = app_with_review("review-viewer", Role::Viewer);
     let (_, _, page) = get(&app, "/p/demo/latest/source/top.sdc?comment=1").await;
     assert!(!page.contains("addc") && !page.contains("id=\"new\""));
-    assert!(!page.contains(">Comments</a>"));
+    assert!(!page.contains(">Security Evaluation Comments</a>"));
     let (status, _, _) = get(&app, "/p/demo/comments").await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, _, _) = get(&app, "/api/v1/comments?project=demo").await;

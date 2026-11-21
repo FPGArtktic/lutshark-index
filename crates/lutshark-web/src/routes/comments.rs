@@ -558,7 +558,7 @@ impl Layout<'_> {
         };
         format!(
             "<div class=\"reviewbar\"><span><b>{}</b> comment thread{} \u{b7} {open} open{outdated}</span>\
-             <span class=\"chips\">{chips}</span>{hint}<a class=\"all\" href=\"{}\">All comments of {}</a></div>",
+             <span class=\"chips\">{chips}</span>{hint}<a class=\"all\" href=\"{}\">All security evaluation comments of {}</a></div>",
             r.threads.len(),
             if r.threads.len() == 1 { "" } else { "s" },
             escape(&list_url(&r.project)),
@@ -669,10 +669,10 @@ pub(super) async fn project_comments(
     let mut c = chrome(&state, &headers, Nav::Projects, "/projects");
     c.principal = Some(&principal);
     Html(page(
-        &format!("Comments \u{b7} {project}"),
+        &format!("Security evaluation comments \u{b7} {project}"),
         &c,
         &format!(
-            "<div class=\"toolbar\"><h1 class=\"crumbs\"><a href=\"{}\">{}</a> / comments</h1>\
+            "<div class=\"toolbar\"><h1 class=\"crumbs\"><a href=\"{}\">{}</a> / security evaluation comments</h1>\
              <a class=\"btn ghost\" href=\"{}\">Report</a></div>{tabs}<div class=\"comments\">{body}</div>",
             escape(&super::browse::version_url(&info.name, lutshark_git::LATEST)),
             escape(&info.name),

@@ -15,7 +15,7 @@ Reports need the permission ``view_comments`` (roles ``auditor`` and
 Making a report
 ---------------
 
-1. Open **Comments** of a project and click **Report** (or go to
+1. Open **Security Evaluation Comments** of a project and click **Report** (or go to
    ``/p/<project>/report``).
 2. Choose the contents: **findings** (default), **open threads** or **all
    threads**; optionally a verdict, a component, and whether to include the

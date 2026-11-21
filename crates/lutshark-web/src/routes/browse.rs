@@ -820,7 +820,7 @@ fn render(
     };
     let comments = if principal.can(Permission::ViewComments) {
         format!(
-            "<a class=\"btn ghost\" href=\"{}\">Comments</a>",
+            "<a class=\"btn ghost\" href=\"{}\">Security Evaluation Comments</a>",
             escape(&super::comments::list_url(&info.name))
         )
     } else {

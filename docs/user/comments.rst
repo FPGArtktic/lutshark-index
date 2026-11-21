@@ -119,7 +119,7 @@ view, where the threads are.
 All comments of a project
 -------------------------
 
-**Comments** in the toolbar of every project page (or
+**Security Evaluation Comments** in the toolbar of every project page (or
 ``/p/<project>/comments``) lists the threads of the project by file, with
 the commented lines, the commit and the author. The tabs show open,
 resolved or all threads; replying and resolving work here too.
