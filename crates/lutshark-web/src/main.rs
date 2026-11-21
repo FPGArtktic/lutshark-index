@@ -116,6 +116,8 @@ enum CliError {
     Serve(#[from] ServeError),
     #[error("index store: {0}")]
     Store(#[from] lutshark_store::StoreError),
+    #[error(transparent)]
+    Catalogue(#[from] lutshark_web::criteria::CatalogueError),
     #[error("empty password")]
     EmptyPassword,
     #[error("{0}")]
@@ -151,6 +153,8 @@ fn check_config(path: &Path) -> Result<(), CliError> {
     // Building the state also loads the users file and validates every
     // password hash.
     let state = AppState::new(&config, Arc::new(MemoryStore::new()))?;
+    let catalogues =
+        lutshark_web::criteria::Catalogues::load(config.review.catalogue_dir.as_deref())?;
     if let Some(tls) = &config.server.tls {
         lutshark_web::tls::server_config(tls).map_err(ServeError::from)?;
     }
@@ -174,10 +178,11 @@ fn check_config(path: &Path) -> Result<(), CliError> {
         eprintln!("warning: {w}");
     }
     println!(
-        "configuration OK: bind={}, auth.mode={:?}, users={}, storage={storage}",
+        "configuration OK: bind={}, auth.mode={:?}, users={}, storage={storage}, catalogues={}",
         config.server.bind,
         config.auth.mode,
-        state.auth.accounts()?.len()
+        state.auth.accounts()?.len(),
+        catalogues.all().len()
     );
     Ok(())
 }
@@ -319,7 +324,13 @@ fn serve(path: &Path) -> Result<(), CliError> {
     } else {
         tracing::info!("index and review comments kept in memory");
     }
-    let state = AppState::with_storage(&config, store)?;
+    let catalogues =
+        lutshark_web::criteria::Catalogues::load(config.review.catalogue_dir.as_deref())?;
+    tracing::info!(
+        catalogues = catalogues.all().len(),
+        "criteria catalogues loaded"
+    );
+    let state = AppState::with_storage(&config, store)?.with_criteria(catalogues);
     tracing::info!(
         version = lutshark_web::VERSION,
         commit = lutshark_web::BUILD_COMMIT,

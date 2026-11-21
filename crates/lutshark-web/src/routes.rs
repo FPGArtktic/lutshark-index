@@ -27,6 +27,7 @@ const DEFAULT_LIMIT: usize = 50;
 mod browse;
 mod comments;
 mod diff;
+mod findings;
 mod raw;
 
 pub(crate) use raw::has_image_extension;
@@ -57,6 +58,11 @@ pub(crate) fn router(state: AppState) -> Router {
         .route("/review/{thread}/resolve", post(comments::resolve))
         .route("/review/{thread}/reopen", post(comments::reopen))
         .route(
+            "/review/{thread}/finding",
+            get(findings::finding_page).post(findings::save_finding),
+        )
+        .route("/criteria", get(findings::criteria_page))
+        .route(
             "/review/{thread}/comments/{comment}/edit",
             post(comments::edit),
         )
@@ -76,6 +82,7 @@ pub(crate) fn router(state: AppState) -> Router {
         .route("/api/v1/symbols", get(symbols))
         .route("/api/v1/coverage", get(coverage))
         .route("/api/v1/comments", get(comments::api_comments))
+        .route("/api/v1/criteria", get(findings::api_criteria))
         .layer(middleware::map_response(security_headers))
         .with_state(state)
 }

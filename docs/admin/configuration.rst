@@ -70,6 +70,17 @@ See :doc:`authentication` for the meaning of each mode.
    ``check-config`` only checks that the directory exists; it never opens
    the database, so it cannot migrate it.
 
+``[review]``
+------------
+
+``catalogue_dir`` (default: not set)
+   Absolute path of a directory of additional criteria catalogues
+   (``*.toml``), loaded at start next to the built-in CC 3.1 R5 and
+   CC:2022, for example ``"/var/lib/lutshark/catalogues"``. A file that is
+   not a valid catalogue, or reuses the key of another one, stops the
+   server with the file name; ``check-config`` loads the catalogues the
+   same way. See :doc:`catalogues`.
+
 Logging
 -------
 

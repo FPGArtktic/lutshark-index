@@ -74,7 +74,17 @@ gives ``403`` with ``{"error": "missing permission <name>"}``.
    log: ``{"id": n, "at": t, "actor": ..., "action": "comment" | "edit"
    | "delete" | "resolve" | "reopen", ...}``. Times are Unix seconds
    (UTC); ``actor`` is ``null`` for the anonymous principal of mode
-   ``none``. See :doc:`comments`.
+   ``none``. ``finding`` is ``null`` or the current classification:
+   ``{"verdict": "pass" | "fail" | "inconclusive" | "n/a" | null,
+   "components": [{"catalogue", "version", "id", "title"}],
+   "classified": {"at", "actor"}}``; every classification is also an
+   event of action ``classify``. See :doc:`comments` and :doc:`findings`.
+
+``GET /api/v1/criteria``
+   Permission ``view_comments``. The loaded criteria catalogues:
+   ``{"catalogues": [{"key", "name", "version", "source", "note",
+   "origin", "families": [{"id", "title", "description", "components":
+   [{"id", "title", "description"}]}]}]}``.
 
 ``GET /healthz``
    Liveness probe; returns ``ok``. No authentication.

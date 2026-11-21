@@ -43,17 +43,17 @@ use crate::{AppState, access};
 // ----- helpers -------------------------------------------------------------
 
 /// How an actor is shown.
-fn who(actor: Option<&str>) -> String {
+pub(super) fn who(actor: Option<&str>) -> String {
     actor.map_or_else(|| "anonymous (no login)".to_owned(), str::to_owned)
 }
 
 /// `YYYY-MM-DD HH:MM UTC`.
-fn datetime(secs: i64) -> String {
+pub(super) fn datetime(secs: i64) -> String {
     let t = secs.rem_euclid(86_400);
     format!("{} {:02}:{:02} UTC", date(secs), t / 3600, t % 3600 / 60)
 }
 
-fn now() -> i64 {
+pub(super) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
@@ -119,7 +119,7 @@ pub(super) fn same_origin(headers: &HeaderMap, uri: &Uri) -> bool {
 
 /// A local URL to return to, without a fragment; `fallback` if `back` is
 /// not a local path.
-fn back_to(back: &str, fallback: String) -> String {
+pub(super) fn back_to(back: &str, fallback: String) -> String {
     let back = back.split('#').next().unwrap_or_default();
     if crate::html::is_local_path(back) {
         back.to_owned()
@@ -129,7 +129,7 @@ fn back_to(back: &str, fallback: String) -> String {
 }
 
 /// Link to a thread on the commit it was written on.
-fn thread_url(t: &Thread) -> String {
+pub(super) fn thread_url(t: &Thread) -> String {
     let a = &t.anchor;
     format!(
         "{}#T{}",
@@ -146,16 +146,16 @@ pub(super) fn list_url(project: &str) -> String {
 // ----- thread cards ----------------------------------------------------------
 
 /// What a card may offer to the reader.
-struct Ctx<'a> {
-    user: Option<&'a str>,
-    can_write: bool,
+pub(super) struct Ctx<'a> {
+    pub(super) user: Option<&'a str>,
+    pub(super) can_write: bool,
     /// The page to return to after a form post.
-    back: &'a str,
+    pub(super) back: &'a str,
     /// Show the commented lines (in lists, away from the code).
-    excerpt: bool,
+    pub(super) excerpt: bool,
 }
 
-fn hidden_back(ctx: &Ctx<'_>) -> String {
+pub(super) fn hidden_back(ctx: &Ctx<'_>) -> String {
     format!(
         "<input type=\"hidden\" name=\"back\" value=\"{}\">",
         escape(ctx.back)
@@ -240,7 +240,7 @@ fn comment_html(t: &Thread, c: &Comment, ctx: &Ctx<'_>) -> String {
 }
 
 /// One thread. `note` is extra header content (where it comes from).
-fn thread_card(t: &Thread, ctx: &Ctx<'_>, note: &str) -> String {
+pub(super) fn thread_card(t: &Thread, ctx: &Ctx<'_>, note: &str) -> String {
     let resolved = t.resolution();
     let comments = t.comments();
     let live = comments.iter().filter(|c| c.deleted.is_none()).count();
@@ -252,8 +252,13 @@ fn thread_card(t: &Thread, ctx: &Ctx<'_>, note: &str) -> String {
         ),
         None => "<span class=\"badge open\">Open</span>".to_owned(),
     };
+    let finding = t.finding();
+    let badges = finding
+        .as_ref()
+        .map(super::findings::badges)
+        .unwrap_or_default();
     let mut s = format!(
-        "<details class=\"thread{}\" id=\"T{}\"{}><summary><span class=\"tl\">{}</span>{state}{note}\
+        "<details class=\"thread{}\" id=\"T{}\"{}><summary><span class=\"tl\">{}</span>{state}{badges}{note}\
          <span class=\"tn\">{live} comment{}</span></summary>",
         if resolved.is_some() { " done" } else { "" },
         t.id,
@@ -268,6 +273,7 @@ fn thread_card(t: &Thread, ctx: &Ctx<'_>, note: &str) -> String {
             escape(&t.anchor.excerpt)
         );
     }
+    s.push_str(&super::findings::block(t, finding.as_ref()));
     for c in &comments {
         s.push_str(&comment_html(t, c, ctx));
     }
@@ -282,10 +288,17 @@ fn thread_card(t: &Thread, ctx: &Ctx<'_>, note: &str) -> String {
             "<form class=\"reply\" method=\"post\" action=\"/review/{id}/reply\">{back}\
              <textarea name=\"body\" required maxlength=\"{max}\" rows=\"2\" placeholder=\"Reply\u{2026}\"></textarea>\
              <div class=\"actions\"><button class=\"btn small\" type=\"submit\">Reply</button>\
-             <button class=\"btn small ghost\" type=\"submit\" formaction=\"/review/{id}/{verb}\" formnovalidate>{label}</button></div></form>",
+             <button class=\"btn small ghost\" type=\"submit\" formaction=\"/review/{id}/{verb}\" formnovalidate>{label}</button>\
+             <a class=\"btn small ghost\" href=\"{finding}\">{finding_label}</a></div></form>",
             id = t.id,
             back = hidden_back(ctx),
             max = review::MAX_BODY_BYTES,
+            finding = escape(&super::findings::finding_url(t.id, ctx.back)),
+            finding_label = if finding.is_some() {
+                "Change finding\u{2026}"
+            } else {
+                "Mark as finding\u{2026}"
+            },
         );
     }
     s.push_str("</details>");
@@ -585,6 +598,9 @@ impl Layout<'_> {
 pub(super) struct ListParams {
     #[serde(default)]
     state: String,
+    /// Only findings tagged with this component id.
+    #[serde(default)]
+    component: String,
 }
 
 /// `GET /p/{project}/comments`: every thread of a project, by file.
@@ -619,13 +635,16 @@ pub(super) async fn project_comments(
         }
     };
     let filter = match q.state.as_str() {
-        "resolved" | "all" => q.state.as_str(),
+        "resolved" | "all" | "findings" => q.state.as_str(),
         _ => "open",
     };
+    let component = Some(q.component.as_str()).filter(|c| !c.is_empty() && filter == "findings");
     let open = threads.iter().filter(|t| t.resolution().is_none()).count();
+    let findings = threads.iter().filter(|t| t.finding().is_some()).count();
     let counts = [
         ("open", "Open", open),
         ("resolved", "Resolved", threads.len() - open),
+        ("findings", "Findings", findings),
         ("all", "All", threads.len()),
     ];
     let mut tabs = String::from("<div class=\"tabs\">");
@@ -641,8 +660,11 @@ pub(super) async fn project_comments(
         );
     }
     tabs.push_str("</div>");
+    if filter == "findings" {
+        tabs.push_str(&super::findings::summary(&threads, component));
+    }
 
-    let body = list_body(&info.name, &principal, &threads, filter);
+    let body = list_body(&info.name, &principal, &threads, filter, component);
     let mut c = chrome(&state, &headers, Nav::Projects, "/projects");
     c.principal = Some(&principal);
     Html(page(
@@ -658,8 +680,21 @@ pub(super) async fn project_comments(
 }
 
 /// The threads of a project shown by the list page, grouped by file.
-fn list_body(project: &str, principal: &Principal, threads: &[Thread], filter: &str) -> String {
-    let here = format!("{}?state={filter}", list_url(project));
+fn list_body(
+    project: &str,
+    principal: &Principal,
+    threads: &[Thread],
+    filter: &str,
+    component: Option<&str>,
+) -> String {
+    let here = match component {
+        Some(c) => format!(
+            "{}?state={filter}&component={}",
+            list_url(project),
+            url_encode(c)
+        ),
+        None => format!("{}?state={filter}", list_url(project)),
+    };
     let ctx = Ctx {
         user: principal.user.as_deref(),
         can_write: principal.can(Permission::Comment),
@@ -670,6 +705,9 @@ fn list_body(project: &str, principal: &Principal, threads: &[Thread], filter: &
     for t in threads.iter().filter(|t| match filter {
         "open" => t.resolution().is_none(),
         "resolved" => t.resolution().is_some(),
+        "findings" => t
+            .finding()
+            .is_some_and(|f| component.is_none_or(|c| f.components.iter().any(|r| r.id == c))),
         _ => true,
     }) {
         by_file.entry(t.anchor.path.as_str()).or_default().push(t);
@@ -719,6 +757,7 @@ struct ApiThread<'a> {
     id: ThreadId,
     anchor: &'a Anchor,
     resolved: Option<Stamp>,
+    finding: Option<review::Finding>,
     comments: Vec<Comment>,
     events: &'a [Event],
 }
@@ -753,6 +792,7 @@ pub(super) async fn api_comments(
             id: t.id,
             anchor: &t.anchor,
             resolved: t.resolution(),
+            finding: t.finding(),
             comments: t.comments(),
             events: &t.events,
         })
@@ -763,7 +803,7 @@ pub(super) async fn api_comments(
 // ----- changes -----------------------------------------------------------------
 
 /// Why a change was not made.
-enum Refused {
+pub(super) enum Refused {
     Denied(crate::Denied),
     CrossSite,
     NotFound(String),
@@ -785,7 +825,7 @@ impl From<StoreError> for Refused {
     }
 }
 
-fn refused(state: &AppState, headers: &HeaderMap, r: Refused) -> Response {
+pub(super) fn refused(state: &AppState, headers: &HeaderMap, r: Refused) -> Response {
     let (status, text) = match r {
         Refused::Denied(d) => return page_denied(state, headers, &d),
         Refused::CrossSite => (
@@ -815,7 +855,11 @@ fn refused(state: &AppState, headers: &HeaderMap, r: Refused) -> Response {
         .into_response()
 }
 
-fn writer(state: &AppState, headers: &HeaderMap, uri: &Uri) -> Result<Principal, Refused> {
+pub(super) fn writer(
+    state: &AppState,
+    headers: &HeaderMap,
+    uri: &Uri,
+) -> Result<Principal, Refused> {
     if !same_origin(headers, uri) {
         tracing::warn!("cross-site review change refused");
         return Err(Refused::CrossSite);
@@ -920,7 +964,7 @@ pub(super) struct BackForm {
 
 /// Appends `action` to `thread`; `own` names a comment the principal
 /// must have written.
-async fn act(
+pub(super) async fn act(
     state: &AppState,
     headers: &HeaderMap,
     uri: &Uri,

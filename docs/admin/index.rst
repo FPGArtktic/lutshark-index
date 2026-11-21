@@ -10,6 +10,7 @@ Administration
    configuration
    repositories
    authentication
+   catalogues
    tls
    container
    upgrading

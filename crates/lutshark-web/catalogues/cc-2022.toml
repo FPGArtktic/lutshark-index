@@ -1,0 +1,327 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+#
+# Security assurance components of CC:2022 Revision 1, Part 3 (classes
+# ADV, AGD, ALC, ASE, ATE, AVA). Component ids and titles are the names
+# used by the standard; the family descriptions are our own short
+# summaries, not text of the standard. Read the standard for the
+# requirements themselves.
+#
+# CC:2022 keeps the CC 3.1 families and adds the composition components
+# (ADV_COMP, ALC_COMP, ASE_COMP, ATE_COMP, AVA_COMP) and ALC_TDA. The
+# entries marked in `note` have not yet been checked against the published
+# document by a maintainer.
+
+key = "cc-2022"
+name = "CC:2022"
+version = "CC:2022 Revision 1"
+source = "Common Criteria for Information Technology Security Evaluation, Part 3: Security assurance components, CC:2022 Revision 1 (November 2022)"
+note = "The composition families (ADV_COMP, ALC_COMP, ASE_COMP, ATE_COMP, AVA_COMP) and ALC_TDA were added from the published list of changes and still need to be checked against CC:2022 Part 3; correct this file if a title differs."
+
+[[family]]
+id = "ADV_ARC"
+title = "Security architecture"
+description = "How the TSF protects itself and keeps its domains apart: self-protection, domain separation, non-bypassability. ADV_ARC has a single component."
+components = [
+  ["ADV_ARC.1", "Security architecture description"],
+]
+
+[[family]]
+id = "ADV_COMP"
+title = "Composite design compliance"
+description = "For a product built on a certified platform: the design uses the platform as its certification report and guidance require."
+components = [
+  ["ADV_COMP.1", "Design compliance with the platform certification report, guidance and ETR_COMP"],
+]
+
+[[family]]
+id = "ADV_FSP"
+title = "Functional specification"
+description = "The interfaces of the TSF: their purpose, use, parameters, actions and error messages."
+components = [
+  ["ADV_FSP.1", "Basic functional specification"],
+  ["ADV_FSP.2", "Security-enforcing functional specification"],
+  ["ADV_FSP.3", "Functional specification with complete summary"],
+  ["ADV_FSP.4", "Complete functional specification"],
+  ["ADV_FSP.5", "Complete semi-formal functional specification with additional error information"],
+  ["ADV_FSP.6", "Complete semi-formal functional specification with additional formal specification"],
+]
+
+[[family]]
+id = "ADV_IMP"
+title = "Implementation representation"
+description = "The source code or hardware description of the TSF, and how it maps to the design."
+components = [
+  ["ADV_IMP.1", "Implementation representation of the TSF"],
+  ["ADV_IMP.2", "Complete mapping of the implementation representation of the TSF"],
+]
+
+[[family]]
+id = "ADV_INT"
+title = "TSF internals"
+description = "How well structured and how simple the internals of the TSF are."
+components = [
+  ["ADV_INT.1", "Well-structured subset of TSF internals"],
+  ["ADV_INT.2", "Well-structured internals"],
+  ["ADV_INT.3", "Minimally complex internals"],
+]
+
+[[family]]
+id = "ADV_SPM"
+title = "Security policy modelling"
+description = "A formal model of the security policies and its correspondence to the functional specification."
+components = [
+  ["ADV_SPM.1", "Formal TOE security policy model"],
+]
+
+[[family]]
+id = "ADV_TDS"
+title = "TOE design"
+description = "The design of the TOE in subsystems and modules and how they implement the functional specification."
+components = [
+  ["ADV_TDS.1", "Basic design"],
+  ["ADV_TDS.2", "Architectural design"],
+  ["ADV_TDS.3", "Basic modular design"],
+  ["ADV_TDS.4", "Semiformal modular design"],
+  ["ADV_TDS.5", "Complete semiformal modular design"],
+  ["ADV_TDS.6", "Complete semiformal modular design with formal high-level design presentation"],
+]
+
+[[family]]
+id = "AGD_OPE"
+title = "Operational user guidance"
+description = "Guidance for users on operating the TOE securely."
+components = [
+  ["AGD_OPE.1", "Operational user guidance"],
+]
+
+[[family]]
+id = "AGD_PRE"
+title = "Preparative procedures"
+description = "Procedures for accepting and installing the TOE into its evaluated configuration."
+components = [
+  ["AGD_PRE.1", "Preparative procedures"],
+]
+
+[[family]]
+id = "ALC_CMC"
+title = "CM capabilities"
+description = "The configuration management system of the developer and how it controls the TOE and its parts."
+components = [
+  ["ALC_CMC.1", "Labelling of the TOE"],
+  ["ALC_CMC.2", "Use of a CM system"],
+  ["ALC_CMC.3", "Authorisation controls"],
+  ["ALC_CMC.4", "Production support, acceptance procedures and automation"],
+  ["ALC_CMC.5", "Advanced support"],
+]
+
+[[family]]
+id = "ALC_CMS"
+title = "CM scope"
+description = "Which items are kept under configuration management."
+components = [
+  ["ALC_CMS.1", "TOE CM coverage"],
+  ["ALC_CMS.2", "Parts of the TOE CM coverage"],
+  ["ALC_CMS.3", "Implementation representation CM coverage"],
+  ["ALC_CMS.4", "Problem tracking CM coverage"],
+  ["ALC_CMS.5", "Development tools CM coverage"],
+]
+
+[[family]]
+id = "ALC_COMP"
+title = "Integration of composition parts"
+description = "For a composite product: the parts are integrated consistently and delivered with consistent procedures."
+components = [
+  ["ALC_COMP.1", "Integration of composition parts and consistency check of delivery procedures"],
+]
+
+[[family]]
+id = "ALC_DEL"
+title = "Delivery"
+description = "Procedures for delivering the TOE to the user without tampering."
+components = [
+  ["ALC_DEL.1", "Delivery procedures"],
+]
+
+[[family]]
+id = "ALC_DVS"
+title = "Development security"
+description = "Physical, procedural and personnel measures protecting the development environment."
+components = [
+  ["ALC_DVS.1", "Identification of security measures"],
+  ["ALC_DVS.2", "Sufficiency of security measures"],
+]
+
+[[family]]
+id = "ALC_FLR"
+title = "Flaw remediation"
+description = "How security flaws are tracked, corrected and reported to users."
+components = [
+  ["ALC_FLR.1", "Basic flaw remediation"],
+  ["ALC_FLR.2", "Flaw reporting procedures"],
+  ["ALC_FLR.3", "Systematic flaw remediation"],
+]
+
+[[family]]
+id = "ALC_LCD"
+title = "Life-cycle definition"
+description = "The model the developer follows to develop and maintain the TOE."
+components = [
+  ["ALC_LCD.1", "Developer defined life-cycle model"],
+  ["ALC_LCD.2", "Measurable life-cycle model"],
+]
+
+[[family]]
+id = "ALC_TAT"
+title = "Tools and techniques"
+description = "The development tools (compilers, synthesis tools) and the implementation standards used."
+components = [
+  ["ALC_TAT.1", "Well-defined development tools"],
+  ["ALC_TAT.2", "Compliance with implementation standards"],
+  ["ALC_TAT.3", "Compliance with implementation standards - all parts"],
+]
+
+[[family]]
+id = "ALC_TDA"
+title = "TOE development artefacts"
+description = "Identification of the implementation representation and the ability to regenerate the TOE from it."
+components = [
+  ["ALC_TDA.1", "Uniquely identifying implementation representation"],
+  ["ALC_TDA.2", "Matching CMS scope of implementation representation"],
+  ["ALC_TDA.3", "Regenerate TOE with implementation representation"],
+]
+
+[[family]]
+id = "ASE_CCL"
+title = "Conformance claims"
+description = "The claims of the Security Target to CC parts, packages and Protection Profiles."
+components = [
+  ["ASE_CCL.1", "Conformance claims"],
+]
+
+[[family]]
+id = "ASE_COMP"
+title = "Consistency of composite product Security Target"
+description = "For a composite product: its Security Target is consistent with the platform's."
+components = [
+  ["ASE_COMP.1", "Consistency of composite product security target"],
+]
+
+[[family]]
+id = "ASE_ECD"
+title = "Extended components definition"
+description = "Components defined by the Security Target that are not in the CC."
+components = [
+  ["ASE_ECD.1", "Extended components definition"],
+]
+
+[[family]]
+id = "ASE_INT"
+title = "ST introduction"
+description = "Identification and overview of the Security Target and the TOE."
+components = [
+  ["ASE_INT.1", "ST introduction"],
+]
+
+[[family]]
+id = "ASE_OBJ"
+title = "Security objectives"
+description = "The security objectives for the TOE and its operational environment."
+components = [
+  ["ASE_OBJ.1", "Security objectives for the operational environment"],
+  ["ASE_OBJ.2", "Security objectives"],
+]
+
+[[family]]
+id = "ASE_REQ"
+title = "Security requirements"
+description = "The security functional and assurance requirements of the Security Target."
+components = [
+  ["ASE_REQ.1", "Stated security requirements"],
+  ["ASE_REQ.2", "Derived security requirements"],
+]
+
+[[family]]
+id = "ASE_SPD"
+title = "Security problem definition"
+description = "Threats, organisational security policies and assumptions."
+components = [
+  ["ASE_SPD.1", "Security problem definition"],
+]
+
+[[family]]
+id = "ASE_TSS"
+title = "TOE summary specification"
+description = "How the TOE meets its security functional requirements."
+components = [
+  ["ASE_TSS.1", "TOE summary specification"],
+  ["ASE_TSS.2", "TOE summary specification with architectural design summary"],
+]
+
+[[family]]
+id = "ATE_COV"
+title = "Coverage"
+description = "Whether the developer's tests cover the TSF interfaces."
+components = [
+  ["ATE_COV.1", "Evidence of coverage"],
+  ["ATE_COV.2", "Analysis of coverage"],
+  ["ATE_COV.3", "Rigorous analysis of coverage"],
+]
+
+[[family]]
+id = "ATE_COMP"
+title = "Composite functional testing"
+description = "For a composite product: functional testing of the composite as a whole."
+components = [
+  ["ATE_COMP.1", "Composite functional testing"],
+]
+
+[[family]]
+id = "ATE_DPT"
+title = "Depth"
+description = "Down to which level of the design the developer's tests reach."
+components = [
+  ["ATE_DPT.1", "Testing: basic design"],
+  ["ATE_DPT.2", "Testing: security enforcing modules"],
+  ["ATE_DPT.3", "Testing: modular design"],
+  ["ATE_DPT.4", "Testing: implementation representation"],
+]
+
+[[family]]
+id = "ATE_FUN"
+title = "Functional tests"
+description = "The developer's functional testing and its documentation."
+components = [
+  ["ATE_FUN.1", "Functional testing"],
+  ["ATE_FUN.2", "Ordered functional testing"],
+]
+
+[[family]]
+id = "ATE_IND"
+title = "Independent testing"
+description = "Testing by the evaluator, independent of the developer's tests."
+components = [
+  ["ATE_IND.1", "Independent testing - conformance"],
+  ["ATE_IND.2", "Independent testing - sample"],
+  ["ATE_IND.3", "Independent testing - complete"],
+]
+
+[[family]]
+id = "AVA_VAN"
+title = "Vulnerability analysis"
+description = "Search for vulnerabilities and penetration testing by the evaluator, against attackers of increasing attack potential."
+components = [
+  ["AVA_VAN.1", "Vulnerability survey"],
+  ["AVA_VAN.2", "Vulnerability analysis"],
+  ["AVA_VAN.3", "Focused vulnerability analysis"],
+  ["AVA_VAN.4", "Methodical vulnerability analysis"],
+  ["AVA_VAN.5", "Advanced methodical vulnerability analysis"],
+]
+
+[[family]]
+id = "AVA_COMP"
+title = "Composite vulnerability assessment"
+description = "For a composite product: vulnerability analysis of the composite, using the platform's evaluation results."
+components = [
+  ["AVA_COMP.1", "Composite vulnerability assessment"],
+]

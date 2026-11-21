@@ -28,6 +28,7 @@
 
 pub mod catalog;
 pub mod config;
+pub mod criteria;
 pub mod html;
 pub mod markdown;
 mod routes;
@@ -43,7 +44,7 @@ use lutshark_model::Frontend;
 use lutshark_store::{IndexStore, ReviewStore};
 use serde::Serialize;
 
-pub use config::{Config, ConfigError, ServerConfig, StorageConfig, TlsConfig};
+pub use config::{Config, ConfigError, ReviewConfig, ServerConfig, StorageConfig, TlsConfig};
 pub use server::{ServeError, serve, serve_on};
 
 /// Version of this build.
@@ -143,6 +144,8 @@ pub struct AppState {
     pub store: Arc<dyn IndexStore>,
     /// Review comments.
     pub review: Arc<dyn ReviewStore>,
+    /// Criteria catalogues findings are tagged with.
+    pub criteria: Arc<criteria::Catalogues>,
     /// Build facts.
     pub about: Arc<About>,
     /// Projects of the repository directory.
@@ -164,6 +167,7 @@ impl AppState {
             auth: Arc::new(Authenticator::new(config.auth.clone())?),
             store,
             review: Arc::new(lutshark_store::MemoryStore::new()),
+            criteria: Arc::new(criteria::Catalogues::built_in()),
             about: Arc::new(About::new(&config.server.source_url)),
             catalog: Arc::new(catalog::Catalog::new()),
             frontends: Arc::new(default_frontends()),
@@ -178,6 +182,13 @@ impl AppState {
     /// [`AuthError`] if the authentication setup is invalid.
     pub fn with_storage(config: &Config, storage: Storage) -> Result<Self, AuthError> {
         Ok(Self::new(config, storage.index)?.with_review(storage.review))
+    }
+
+    /// Uses `criteria` as the catalogues (default: the built-in ones).
+    #[must_use]
+    pub fn with_criteria(mut self, criteria: criteria::Catalogues) -> Self {
+        self.criteria = Arc::new(criteria);
+        self
     }
 
     /// Uses `review` for review comments.

@@ -18,3 +18,4 @@ Significant decisions are recorded as ADRs, numbered in order. Status is
    0006-tcl-interpreter
    0007-sqlite-storage
    0008-review-comments
+   0009-findings-and-catalogues

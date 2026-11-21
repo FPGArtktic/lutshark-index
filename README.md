@@ -65,11 +65,14 @@ next one. lutshark-index is designed to produce that evidence:
 - **Review comments like in a word processor**: the team discusses the
   code in threads on line ranges at a commit, with replies, resolve and
   reopen; every edit and deletion is kept with author and time.
+- **Findings mapped to Common Criteria**: a thread becomes a finding with
+  a verdict (pass, fail, inconclusive, n/a) and the CC components it is
+  evidence for (`ADV_ARC.1`, `ADV_IMP.1`, ...). CC 3.1 R5 and CC:2022 are
+  built in; certification bodies and labs add their own catalogues as
+  files.
 
-Planned for evaluation teams (see [Status](#status)): findings tagged
-with CC components (CC 3.1 R5, CC:2022 and certification-body catalogues
-that can be imported) with a verdict, and Markdown/PDF reports for the
-evaluation technical report.
+Planned for evaluation teams (see [Status](#status)): Markdown/PDF
+reports for the evaluation technical report.
 
 ## What it does
 
@@ -83,6 +86,7 @@ evaluation technical report.
 | **Markdown and images** | READMEs and `.md` files rendered like on GitHub, safely: raw HTML shown as text, images of the repository shown, remote images never loaded, links kept inside the browser. Image files open as pictures. |
 | **Coverage** | Per version, every file is `indexed`, `partial`, `skipped` or `failed`, with the reason. |
 | **Review comments** | Threads on a line or line range at a commit, like comments in Word: replies, resolve/reopen, edit history, soft delete; nothing is ever removed. Shown on other versions only where the lines are unchanged, otherwise listed as *outdated*, never moved. Auditors and admins only. |
+| **Findings (Common Criteria)** | Mark a thread as a finding: verdict pass/fail/inconclusive/n/a and CC components from built-in CC 3.1 R5 and CC:2022 catalogues or your own catalogue files. Findings tab with counts per verdict and a filter per component; every classification is kept in the history. |
 | **Secure by default** | No JavaScript, strict CSP; Argon2id passwords, login throttling, roles; HTTPS with TLS 1.3 and post-quantum key exchange (X25519MLKEM768); distroless non-root container with a read-only root file system and no network needs. |
 
 ### How an audit question is answered
@@ -138,6 +142,8 @@ the [use cases](docs/user/use-cases.rst).
 | ![Rendered README](docs/_static/screenshots/markdown.png) | ![Evaluated QSF with 313 commands](docs/_static/screenshots/qsf-evaluated.png) |
 | **Review comments on a line range** | **All comments of a project** |
 | ![Thread with replies below the commented line](docs/_static/screenshots/comments-file.png) | ![Comment list with open and resolved threads](docs/_static/screenshots/comments-list.png) |
+| **A finding: verdict and CC components** | **Classifying a thread** |
+| ![Thread marked as a failed finding for ADV_ARC.1 and ADV_IMP.1](docs/_static/screenshots/finding-thread.png) | ![Form with verdicts and CC 3.1 R5 components](docs/_static/screenshots/finding-form.png) |
 | **Symbol search** | **Coverage of a version** |
 | ![Search results](docs/_static/screenshots/search.png) | ![Coverage report of one version](docs/_static/screenshots/coverage-report.png) |
 | **Projects** | **Login (local users)** |
@@ -149,7 +155,8 @@ Working today: browsing, syntax colouring, the lexical cross-reference
 index (Elixir-style: declarations by pattern, references by name, always
 `heuristic` or `unresolved`), the Tcl sandbox with constraint and clock
 references, comparing versions, the Markdown viewer, coverage reports,
-review comments, a persistent SQLite store with automatic schema migrations,
+review comments and findings tagged with Common Criteria components,
+a persistent SQLite store with automatic schema migrations,
 authentication, HTTPS and the container image. It is tested on the
 bundled Quartus fixtures (`tests/fixtures/quartus/`: plain Verilog,
 nested Platform Designer systems, Cyclone V HPS; all compile in Quartus
@@ -158,8 +165,7 @@ Prime Lite 25.1) and on several public Quartus repositories.
 Not yet: semantic HDL frontends (elaboration, drivers vs. loads,
 `include` links; the SystemVerilog backend is an open decision,
 ADR-0003), Platform Designer navigation (`.qsys`, `.ip`), and the review
-features planned for evaluations: findings tagged with Common Criteria
-components, and Markdown/PDF reports.
+feature planned for evaluations: Markdown/PDF reports.
 
 ## Try the demo
 

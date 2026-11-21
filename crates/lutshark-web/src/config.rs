@@ -82,6 +82,15 @@ pub struct StorageConfig {
     pub path: Option<PathBuf>,
 }
 
+/// The `[review]` section.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ReviewConfig {
+    /// Directory of additional criteria catalogues (`*.toml`), loaded at
+    /// start next to the built-in CC 3.1 R5 and CC:2022.
+    pub catalogue_dir: Option<PathBuf>,
+}
+
 /// The whole configuration file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -94,6 +103,8 @@ pub struct Config {
     pub repos: Option<crate::catalog::ReposConfig>,
     /// `[storage]`: where the index is kept.
     pub storage: StorageConfig,
+    /// `[review]`: review comments and findings.
+    pub review: ReviewConfig,
 }
 
 impl Config {
@@ -151,6 +162,13 @@ impl Config {
                         .to_owned(),
                 ));
             }
+        }
+        if let Some(p) = &self.review.catalogue_dir
+            && !p.is_absolute()
+        {
+            return Err(ConfigError::Invalid(
+                "review.catalogue_dir must be an absolute path".to_owned(),
+            ));
         }
         if let Some(p) = &self.storage.path
             && !p.is_absolute()

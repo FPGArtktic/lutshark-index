@@ -11,4 +11,5 @@ User guide
    use-cases
    web-ui
    comments
+   findings
    api

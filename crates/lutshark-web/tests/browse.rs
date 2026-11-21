@@ -871,3 +871,124 @@ async fn viewers_neither_see_nor_write_comments() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(review.threads("demo", None).unwrap(), []);
 }
+
+#[tokio::test]
+async fn a_thread_becomes_a_finding_with_cc_components() {
+    let (app, _) = app("finding", Role::Auditor);
+    let file = "/p/demo/v1.0/source/top.sdc";
+    let (_, _, draft) = get(&app, &format!("{file}?comment=1")).await;
+    let commit = hidden(&draft, "commit");
+    let (status, _, _) = post(
+        &app,
+        "/p/demo/comment",
+        &[
+            ("commit", &commit),
+            ("path", "top.sdc"),
+            ("start", "1"),
+            ("end", "1"),
+            ("body", "Only one clock: no domain crossing to check."),
+            ("back", file),
+        ],
+        "same-origin",
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+
+    // The thread offers the form; the form lists every catalogue.
+    let (_, _, page) = get(&app, file).await;
+    assert!(page.contains("Mark as finding"), "{page}");
+    let (status, _, form) = get(
+        &app,
+        "/review/1/finding?back=%2Fp%2Fdemo%2Fv1.0%2Fsource%2Ftop.sdc",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(form.contains("value=\"cc-3.1r5|ADV_ARC.1\""), "{form}");
+    assert!(form.contains("value=\"cc-2022|ALC_TDA.1\""));
+
+    let classify = |verdict: &'static str, components: &'static [&'static str]| {
+        let app = app.clone();
+        async move {
+            let mut form = vec![("verdict", verdict), ("back", file)];
+            form.extend(components.iter().map(|c| ("c", *c)));
+            post(&app, "/review/1/finding", &form, "same-origin").await
+        }
+    };
+    let (status, headers, body) =
+        classify("pass", &["cc-3.1r5|ADV_ARC.1", "cc-2022|ALC_TDA.1"]).await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
+    assert_eq!(headers[header::LOCATION], format!("{file}#T1"));
+
+    let (_, _, page) = get(&app, file).await;
+    assert!(page.contains("badge verdict v-pass"), "{page}");
+    assert!(page.contains("<b>ADV_ARC.1</b> Security architecture description"));
+
+    let (_, _, api) = get(&app, "/api/v1/comments?project=demo").await;
+    let v: Value = serde_json::from_str(&api).unwrap();
+    let finding = &v["threads"][0]["finding"];
+    assert_eq!(finding["verdict"], "pass");
+    assert_eq!(finding["components"][0]["catalogue"], "CC 3.1 R5");
+    assert_eq!(finding["components"][0]["version"], "3.1 Revision 5");
+
+    // Unknown components and verdicts, and the same classification again,
+    // are refused.
+    for (verdict, c) in [
+        ("pass", "cc-3.1r5|ADV_ARC.2"),
+        ("maybe", "cc-3.1r5|ADV_ARC.1"),
+        ("pass", "nope|X.1"),
+    ] {
+        let (status, _, _) = post(
+            &app,
+            "/review/1/finding",
+            &[("verdict", verdict), ("c", c)],
+            "same-origin",
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{verdict} {c}");
+    }
+    let (status, _, _) = classify("pass", &["cc-3.1r5|ADV_ARC.1", "cc-2022|ALC_TDA.1"]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // The findings tab and its component filter.
+    let (_, _, list) = get(&app, "/p/demo/comments?state=findings").await;
+    assert!(
+        list.contains("Findings (1)") && list.contains("id=\"T1\""),
+        "{list}"
+    );
+    let (_, _, only) = get(&app, "/p/demo/comments?state=findings&component=ALC_TDA.1").await;
+    assert!(only.contains("id=\"T1\""));
+    let (_, _, none) = get(&app, "/p/demo/comments?state=findings&component=AVA_VAN.5").await;
+    assert!(!none.contains("id=\"T1\""));
+
+    // Clearing keeps the history.
+    let (status, _, _) = classify("", &[]).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, _, page) = get(&app, file).await;
+    assert!(!page.contains("badge verdict v-pass"));
+    assert!(page.contains("Finding history (2 changes)"), "{page}");
+    assert!(page.contains("cleared: no longer a finding"));
+
+    let (status, _, cats) = get(&app, "/criteria").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(cats.contains("CC:2022") && cats.contains("AVA_VAN.5"));
+    let (_, _, api) = get(&app, "/api/v1/criteria").await;
+    let v: Value = serde_json::from_str(&api).unwrap();
+    assert_eq!(v["catalogues"][0]["key"], "cc-3.1r5");
+}
+
+#[tokio::test]
+async fn viewers_cannot_classify_or_read_catalogues() {
+    let (app, _) = app("finding-viewer", Role::Viewer);
+    for uri in ["/criteria", "/review/1/finding", "/api/v1/criteria"] {
+        let (status, _, _) = get(&app, uri).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+    }
+    let (status, _, _) = post(
+        &app,
+        "/review/1/finding",
+        &[("verdict", "fail")],
+        "same-origin",
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
