@@ -62,10 +62,14 @@ next one. lutshark-index is designed to produce that evidence:
   (`heuristic` and `unresolved` are labelled, with the reason), and the
   coverage report states what was not analysed.
 
-Planned for evaluation teams (see [Status](#status)): threaded review
-comments on line ranges, findings tagged with CC components (CC 3.1 R5,
-CC:2022 and certification-body catalogues that can be imported) with a
-verdict, and Markdown/PDF reports for the evaluation technical report.
+- **Review comments like in a word processor**: the team discusses the
+  code in threads on line ranges at a commit, with replies, resolve and
+  reopen; every edit and deletion is kept with author and time.
+
+Planned for evaluation teams (see [Status](#status)): findings tagged
+with CC components (CC 3.1 R5, CC:2022 and certification-body catalogues
+that can be imported) with a verdict, and Markdown/PDF reports for the
+evaluation technical report.
 
 ## What it does
 
@@ -78,6 +82,7 @@ verdict, and Markdown/PDF reports for the evaluation technical report.
 | **Compare versions** | Any two versions: commits in between (message, author, date), changed files with line counts, and per-file diffs side by side or unified, with colouring and links. |
 | **Markdown and images** | READMEs and `.md` files rendered like on GitHub, safely: raw HTML shown as text, images of the repository shown, remote images never loaded, links kept inside the browser. Image files open as pictures. |
 | **Coverage** | Per version, every file is `indexed`, `partial`, `skipped` or `failed`, with the reason. |
+| **Review comments** | Threads on a line or line range at a commit, like comments in Word: replies, resolve/reopen, edit history, soft delete; nothing is ever removed. Shown on other versions only where the lines are unchanged, otherwise listed as *outdated*, never moved. Auditors and admins only. |
 | **Secure by default** | No JavaScript, strict CSP; Argon2id passwords, login throttling, roles; HTTPS with TLS 1.3 and post-quantum key exchange (X25519MLKEM768); distroless non-root container with a read-only root file system and no network needs. |
 
 ### How an audit question is answered
@@ -131,6 +136,8 @@ the [use cases](docs/user/use-cases.rst).
 | ![Identifier page of clk_50](docs/_static/screenshots/ident-clock.png) | ![Unified diff](docs/_static/screenshots/diff-unified.png) |
 | **Markdown rendered like on GitHub** | **QSF of an HPS design, evaluated** |
 | ![Rendered README](docs/_static/screenshots/markdown.png) | ![Evaluated QSF with 313 commands](docs/_static/screenshots/qsf-evaluated.png) |
+| **Review comments on a line range** | **All comments of a project** |
+| ![Thread with replies below the commented line](docs/_static/screenshots/comments-file.png) | ![Comment list with open and resolved threads](docs/_static/screenshots/comments-list.png) |
 | **Symbol search** | **Coverage of a version** |
 | ![Search results](docs/_static/screenshots/search.png) | ![Coverage report of one version](docs/_static/screenshots/coverage-report.png) |
 | **Projects** | **Login (local users)** |
@@ -142,7 +149,7 @@ Working today: browsing, syntax colouring, the lexical cross-reference
 index (Elixir-style: declarations by pattern, references by name, always
 `heuristic` or `unresolved`), the Tcl sandbox with constraint and clock
 references, comparing versions, the Markdown viewer, coverage reports,
-a persistent SQLite index with automatic schema migrations,
+review comments, a persistent SQLite store with automatic schema migrations,
 authentication, HTTPS and the container image. It is tested on the
 bundled Quartus fixtures (`tests/fixtures/quartus/`: plain Verilog,
 nested Platform Designer systems, Cyclone V HPS; all compile in Quartus
@@ -151,9 +158,8 @@ Prime Lite 25.1) and on several public Quartus repositories.
 Not yet: semantic HDL frontends (elaboration, drivers vs. loads,
 `include` links; the SystemVerilog backend is an open decision,
 ADR-0003), Platform Designer navigation (`.qsys`, `.ip`), and the review
-features planned for evaluations: threaded line comments,
-findings tagged with Common Criteria components, and Markdown/PDF
-reports.
+features planned for evaluations: findings tagged with Common Criteria
+components, and Markdown/PDF reports.
 
 ## Try the demo
 

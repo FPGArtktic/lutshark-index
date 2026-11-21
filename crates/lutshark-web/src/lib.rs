@@ -14,6 +14,9 @@
 //! | `GET /api/v1/whoami` | authenticated | current principal |
 //! | `GET /api/v1/symbols?q=` | `Search` | symbol search |
 //! | `GET /api/v1/coverage` | `ViewCoverage` | coverage report |
+//! | `GET /api/v1/comments` | `ViewComments` | review threads with history |
+//! | `GET /p/{project}/comments` | `ViewComments` | review threads of a project |
+//! | `POST /p/{project}/comment`, `POST /review/...` | `Comment` | write review comments |
 //!
 //! # Invariants
 //!
@@ -37,7 +40,7 @@ use axum::Router;
 use axum::http::{HeaderMap, header};
 use lutshark_auth::{AuthError, Authenticator, Permission, Principal};
 use lutshark_model::Frontend;
-use lutshark_store::IndexStore;
+use lutshark_store::{IndexStore, ReviewStore};
 use serde::Serialize;
 
 pub use config::{Config, ConfigError, ServerConfig, StorageConfig, TlsConfig};
@@ -49,19 +52,44 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Git commit of this build (`unknown` if it could not be determined).
 pub const BUILD_COMMIT: &str = env!("LUTSHARK_BUILD_COMMIT");
 
-/// Opens the index store configured in `[storage]`: the SQLite database
-/// at `path`, or an in-memory store when no path is set.
+/// The index and the review data, in one store.
+#[derive(Clone)]
+pub struct Storage {
+    /// The index.
+    pub index: Arc<dyn IndexStore>,
+    /// Review comments.
+    pub review: Arc<dyn ReviewStore>,
+}
+
+impl Storage {
+    /// A new in-memory store (contents are lost on restart).
+    #[must_use]
+    pub fn memory() -> Self {
+        let m = Arc::new(lutshark_store::MemoryStore::new());
+        Self {
+            index: m.clone(),
+            review: m,
+        }
+    }
+}
+
+/// Opens the store configured in `[storage]`: the SQLite database at
+/// `path`, or an in-memory store when no path is set.
 ///
 /// # Errors
 ///
 /// The store's error if the database cannot be opened or migrated, or was
 /// written by a newer lutshark.
-pub fn open_store(
-    config: &StorageConfig,
-) -> Result<Arc<dyn IndexStore>, lutshark_store::StoreError> {
+pub fn open_store(config: &StorageConfig) -> Result<Storage, lutshark_store::StoreError> {
     Ok(match &config.path {
-        Some(path) => Arc::new(lutshark_store::SqliteStore::open(path)?),
-        None => Arc::new(lutshark_store::MemoryStore::new()),
+        Some(path) => {
+            let s = Arc::new(lutshark_store::SqliteStore::open(path)?);
+            Storage {
+                index: s.clone(),
+                review: s,
+            }
+        }
+        None => Storage::memory(),
     })
 }
 
@@ -113,6 +141,8 @@ pub struct AppState {
     pub auth: Arc<Authenticator>,
     /// The index.
     pub store: Arc<dyn IndexStore>,
+    /// Review comments.
+    pub review: Arc<dyn ReviewStore>,
     /// Build facts.
     pub about: Arc<About>,
     /// Projects of the repository directory.
@@ -122,7 +152,9 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// Creates the state from a validated configuration and a store.
+    /// Creates the state from a validated configuration and an index
+    /// store; review comments are kept in memory (see
+    /// [`AppState::with_review`]).
     ///
     /// # Errors
     ///
@@ -131,10 +163,28 @@ impl AppState {
         Ok(Self {
             auth: Arc::new(Authenticator::new(config.auth.clone())?),
             store,
+            review: Arc::new(lutshark_store::MemoryStore::new()),
             about: Arc::new(About::new(&config.server.source_url)),
             catalog: Arc::new(catalog::Catalog::new()),
             frontends: Arc::new(default_frontends()),
         })
+    }
+
+    /// Creates the state from a validated configuration and a store
+    /// opened with [`open_store`].
+    ///
+    /// # Errors
+    ///
+    /// [`AuthError`] if the authentication setup is invalid.
+    pub fn with_storage(config: &Config, storage: Storage) -> Result<Self, AuthError> {
+        Ok(Self::new(config, storage.index)?.with_review(storage.review))
+    }
+
+    /// Uses `review` for review comments.
+    #[must_use]
+    pub fn with_review(mut self, review: Arc<dyn ReviewStore>) -> Self {
+        self.review = review;
+        self
     }
 
     /// Scans the repository directory and indexes new commits now

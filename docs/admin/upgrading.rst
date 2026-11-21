@@ -58,7 +58,8 @@ Upgrading
 
 1. **Read the release notes** for configuration changes.
 
-2. **Back up the data volume** (accounts and the index database):
+2. **Back up the data volume** (accounts, the index and the review
+   comments, which cannot be rebuilt):
 
    .. code-block:: sh
 
@@ -95,8 +96,8 @@ What an upgrade does and does not keep
 --------------------------------------
 
 Kept
-   Accounts (``users.toml``), configuration, repositories and the index
-   database. The index of every commit records the build that produced
+   Accounts (``users.toml``), configuration, repositories, the review
+   comments and the index database. The index of every commit records the build that produced
    it; after an upgrade each commit is indexed again the first time it is
    needed, so that no page shows results of an older indexer.
 

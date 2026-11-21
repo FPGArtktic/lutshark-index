@@ -63,5 +63,18 @@ gives ``403`` with ``{"error": "missing permission <name>"}``.
    "summary": {...}}]}`` (``summary`` is ``null`` while the commit waits
    for the indexer).
 
+``GET /api/v1/comments?project=<name>[&path=<file>]``
+   Permission ``view_comments`` (roles ``auditor`` and ``admin``). The
+   review threads of a project, or of one file, oldest first:
+   ``{"project": ..., "threads": [{"id": n, "anchor": {"project": ...,
+   "commit": ..., "path": ..., "start": n, "end": n, "excerpt": ...},
+   "resolved": null | {"at": t, "actor": ...}, "comments": [...],
+   "events": [...]}]}``. ``comments`` is the current state (every text
+   in ``revisions``, ``deleted`` once deleted); ``events`` is the complete
+   log: ``{"id": n, "at": t, "actor": ..., "action": "comment" | "edit"
+   | "delete" | "resolve" | "reopen", ...}``. Times are Unix seconds
+   (UTC); ``actor`` is ``null`` for the anonymous principal of mode
+   ``none``. See :doc:`comments`.
+
 ``GET /healthz``
    Liveness probe; returns ``ok``. No authentication.

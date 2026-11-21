@@ -315,11 +315,11 @@ fn serve(path: &Path) -> Result<(), CliError> {
     }
     let store = lutshark_web::open_store(&config.storage)?;
     if let Some(p) = &config.storage.path {
-        tracing::info!(path = %p.display(), "index stored in SQLite");
+        tracing::info!(path = %p.display(), "index and review comments stored in SQLite");
     } else {
-        tracing::info!("index kept in memory");
+        tracing::info!("index and review comments kept in memory");
     }
-    let state = AppState::new(&config, store)?;
+    let state = AppState::with_storage(&config, store)?;
     tracing::info!(
         version = lutshark_web::VERSION,
         commit = lutshark_web::BUILD_COMMIT,

@@ -174,7 +174,8 @@ impl Config {
         }
         if self.repos.is_some() && self.storage.path.is_none() {
             w.push(
-                "[storage] path is not set: the index is kept in memory and rebuilt on every start"
+                "[storage] path is not set: the index is kept in memory and rebuilt on every \
+                 start, and review comments are lost on restart"
                     .to_owned(),
             );
         }

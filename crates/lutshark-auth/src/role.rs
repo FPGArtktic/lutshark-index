@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 pub enum Role {
     /// Browse and search the index.
     Viewer,
-    /// Viewer plus coverage and unresolved-reference reports.
+    /// Viewer plus coverage and unresolved-reference reports, and review
+    /// comments.
     Auditor,
     /// Auditor plus index and server administration.
     Admin,
@@ -36,6 +37,12 @@ pub enum Permission {
     ViewUnresolved,
     /// Start or delete indexing runs.
     ManageIndex,
+    /// Read review comments. Not granted to viewers: comments of an
+    /// evaluation team may describe vulnerabilities.
+    ViewComments,
+    /// Write review comments: open threads, reply, edit and delete one's
+    /// own comments, resolve and reopen threads.
+    Comment,
 }
 
 const VIEWER: &[Permission] = &[Permission::Browse, Permission::Search];
@@ -44,12 +51,16 @@ const AUDITOR: &[Permission] = &[
     Permission::Search,
     Permission::ViewCoverage,
     Permission::ViewUnresolved,
+    Permission::ViewComments,
+    Permission::Comment,
 ];
 const ADMIN: &[Permission] = &[
     Permission::Browse,
     Permission::Search,
     Permission::ViewCoverage,
     Permission::ViewUnresolved,
+    Permission::ViewComments,
+    Permission::Comment,
     Permission::ManageIndex,
 ];
 
@@ -112,5 +123,14 @@ mod tests {
         assert!(!Role::Viewer.has(Permission::ViewCoverage));
         assert!(!Role::Auditor.has(Permission::ManageIndex));
         assert!(Role::Admin.has(Permission::ManageIndex));
+    }
+
+    #[test]
+    fn review_comments_need_auditor() {
+        for p in [Permission::ViewComments, Permission::Comment] {
+            assert!(!Role::Viewer.has(p));
+            assert!(Role::Auditor.has(p));
+            assert!(Role::Admin.has(p));
+        }
     }
 }

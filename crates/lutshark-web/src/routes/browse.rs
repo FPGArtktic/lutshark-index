@@ -336,6 +336,9 @@ pub(super) struct ViewParams {
     /// malformed value is ignored instead of failing the page.
     #[serde(default)]
     at: String,
+    /// Lines to open a review thread on (`N` or `N-M`).
+    #[serde(default)]
+    comment: String,
 }
 
 /// Lines of one file that declare or reference a marked identifier.
@@ -568,6 +571,28 @@ async fn source(
         }
         _ => None,
     };
+    let review = match (&view, &path) {
+        (View::File(..), Some(p)) => {
+            super::comments::file_review(
+                &state,
+                &principal,
+                &info.name,
+                &v,
+                p,
+                params.view == "source",
+                &params.comment,
+            )
+            .await
+        }
+        _ => None,
+    };
+    let source_href = path.as_ref().map_or_else(String::new, |p| {
+        format!("{}?view=source", path_url(&info.name, &v.name, p.as_str()))
+    });
+    let elsewhere = review
+        .as_ref()
+        .map(|r| r.elsewhere(&source_href))
+        .unwrap_or_default();
     let to_url = |p: &str| path_url(&info.name, &v.name, p);
     let raw = |p: &str| super::raw::raw_url(&info.name, &v.name, p);
     let history = match &view {
@@ -620,7 +645,7 @@ async fn source(
                     ""
                 };
                 format!(
-                    "{tabs}<div class=\"filebar\"><span class=\"badge\">{}</span><span class=\"badge\">{}</span></div>{}",
+                    "{tabs}{elsewhere}<div class=\"filebar\"><span class=\"badge\">{}</span><span class=\"badge\">{}</span></div>{}",
                     escape(mime),
                     human_size(bytes.len() as u64),
                     super::raw::preview(&info.name, &v.name, p.as_str(), name)
@@ -637,7 +662,7 @@ async fn source(
                     },
                 );
                 format!(
-                    "<div class=\"tabs\"><a class=\"active\" href=\"?\">Rendered</a><a href=\"?view=source\">Source</a></div>\
+                    "<div class=\"tabs\"><a class=\"active\" href=\"?\">Rendered</a><a href=\"?view=source\">Source</a></div>{elsewhere}\
                      <div class=\"card md\"><article class=\"markdown\">{body}</article></div>"
                 )
             } else if let Some(lang) = path
@@ -659,11 +684,22 @@ async fn source(
                     })
                     .await
                     .unwrap_or_default();
-                    format!("{tabs}{html}")
+                    let elsewhere = review
+                        .as_ref()
+                        .map(|r| r.elsewhere("?"))
+                        .unwrap_or_default();
+                    format!("{tabs}{elsewhere}{html}")
                 } else {
                     format!(
                         "{tabs}{}",
-                        render_file(&info.name, &v.name, path.as_ref(), &bytes, marks.as_ref())
+                        render_file(
+                            &info.name,
+                            &v.name,
+                            path.as_ref(),
+                            &bytes,
+                            marks.as_ref(),
+                            review.as_ref(),
+                        )
                     )
                 }
             } else {
@@ -676,7 +712,14 @@ async fn source(
                 };
                 format!(
                     "{tabs}{}",
-                    render_file(&info.name, &v.name, path.as_ref(), &bytes, marks.as_ref())
+                    render_file(
+                        &info.name,
+                        &v.name,
+                        path.as_ref(),
+                        &bytes,
+                        marks.as_ref(),
+                        review.as_ref(),
+                    )
                 )
             }
         }
@@ -775,8 +818,16 @@ fn render(
     } else {
         String::new()
     };
+    let comments = if principal.can(Permission::ViewComments) {
+        format!(
+            "<a class=\"btn ghost\" href=\"{}\">Comments</a>",
+            escape(&super::comments::list_url(&info.name))
+        )
+    } else {
+        String::new()
+    };
     let body = format!(
-        "<div class=\"toolbar\"><h1 class=\"crumbs\">{crumbs}</h1>{panel}{compare}{coverage}</div>\
+        "<div class=\"toolbar\"><h1 class=\"crumbs\">{crumbs}</h1>{panel}{compare}{coverage}{comments}</div>\
          <p class=\"subtitle\">Commit <code>{commit}</code> &middot; {date}</p>{content}",
         commit = escape(v.commit.as_str()),
         date = date(v.time),
@@ -1138,6 +1189,7 @@ fn render_file(
     path: Option<&RepoPath>,
     bytes: &[u8],
     marks: Option<&Marks>,
+    review: Option<&super::comments::FileReview>,
 ) -> String {
     let language = path.and_then(Language::from_path);
     let lang = language
@@ -1161,8 +1213,9 @@ fn render_file(
     } else {
         lines.len()
     };
+    let layout = review.map(|r| r.layout(&text));
     let mut s = format!(
-        "<div class=\"filebar\">{lang}{size}<span class=\"badge\">{count} line{}</span>{}</div>{}\
+        "<div class=\"filebar\">{lang}{size}<span class=\"badge\">{count} line{}</span>{}</div>{}{}\
          <div class=\"card code\">{}<table><tbody>",
         if count == 1 { "" } else { "s" },
         if lossy {
@@ -1173,32 +1226,49 @@ fn render_file(
         marks
             .map(|m| marks_bar(project, version, m))
             .unwrap_or_default(),
+        layout
+            .as_ref()
+            .map(super::comments::Layout::bar)
+            .unwrap_or_default(),
         marks.map(|m| marks_ruler(count, m)).unwrap_or_default(),
     );
+    let mut classes = Vec::new();
     for (i, line) in lines.iter().take(count).enumerate() {
-        let n = i + 1;
-        let marked = marks.and_then(|m| {
-            let l = u32::try_from(n).ok()?;
-            m.lines.get(&l).map(|def| (m, l, *def))
-        });
+        let n = u32::try_from(i + 1).unwrap_or(u32::MAX);
+        classes.clear();
+        let marked = marks.and_then(|m| m.lines.get(&n).map(|def| (m, *def)));
         // A marked line links to itself as the current position.
-        let (class, href) = match marked {
-            Some((m, l, def)) => (
-                format!(
-                    " class=\"{}{}\"",
-                    if def { "mark-def" } else { "mark-ref" },
-                    if m.at == Some(l) { " mark-at" } else { "" }
-                ),
-                escape(&m.href(l)),
-            ),
-            None => (String::new(), format!("#L{n}")),
+        let href = match marked {
+            Some((m, def)) => {
+                classes.push(if def { "mark-def" } else { "mark-ref" });
+                if m.at == Some(n) {
+                    classes.push("mark-at");
+                }
+                escape(&m.href(n))
+            }
+            None => format!("#L{n}"),
         };
+        if let Some(l) = &layout {
+            l.row_classes(n, &mut classes);
+        }
+        let class = if classes.is_empty() {
+            String::new()
+        } else {
+            format!(" class=\"{}\"", classes.join(" "))
+        };
+        let add = layout.as_ref().map(|l| l.line_link(n)).unwrap_or_default();
         let _ = write!(
             s,
-            "<tr id=\"L{n}\"{class}><td class=\"ln\"><a href=\"{href}\">{n}</a></td><td class=\"src\">{line}</td></tr>"
+            "<tr id=\"L{n}\"{class}><td class=\"ln\">{add}<a href=\"{href}\">{n}</a></td><td class=\"src\">{line}</td></tr>"
         );
+        if let Some(l) = &layout {
+            s.push_str(&l.after(n, 2));
+        }
     }
     s.push_str("</tbody></table></div>");
+    if let Some(l) = &layout {
+        s.push_str(&l.outdated());
+    }
     s
 }
 
@@ -1411,7 +1481,7 @@ mod tests {
     #[test]
     fn marked_lines_get_a_class_a_chip_and_a_ruler_tick() {
         let m = marks(&[(2, true), (4, false)]);
-        let html = render_file("p", "latest", None, b"a\nb\nc\nd\n", Some(&m));
+        let html = render_file("p", "latest", None, b"a\nb\nc\nd\n", Some(&m), None);
         assert!(html.contains("<tr id=\"L2\" class=\"mark-def\">"), "{html}");
         assert!(html.contains("<tr id=\"L4\" class=\"mark-ref\">"), "{html}");
         assert!(html.contains("<tr id=\"L1\"><td"), "{html}");
@@ -1456,6 +1526,7 @@ mod tests {
             None,
             b"a\nb\nc\nd\ne\nf\ng\nh\ni\n",
             Some(&m),
+            None,
         );
         assert!(
             html.contains("<tr id=\"L4\" class=\"mark-ref mark-at\">"),
@@ -1480,6 +1551,7 @@ mod tests {
             None,
             b"a\nb\nc\nd\ne\nf\ng\nh\ni\n",
             Some(&m),
+            None,
         );
         assert!(
             html.contains("<span class=\"step off\">\u{25b6}</span>"),
@@ -1505,10 +1577,10 @@ mod tests {
 
     #[test]
     fn file_view_escapes_and_numbers_lines() {
-        let html = render_file("p", "latest", None, b"<script>\nx\n", None);
+        let html = render_file("p", "latest", None, b"<script>\nx\n", None, None);
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains("id=\"L2\""));
         assert!(!html.contains("id=\"L3\""));
-        assert!(render_file("p", "latest", None, b"a\0b", None).contains("Binary file"));
+        assert!(render_file("p", "latest", None, b"a\0b", None, None).contains("Binary file"));
     }
 }

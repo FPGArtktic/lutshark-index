@@ -38,8 +38,8 @@ Who does what
        cov     [label="Check coverage\nof a version"];
        unres   [label="See unresolved\nreferences and reasons"];
        manage  [label="Manage the index"];
+       comment [label="Comment on lines,\nreply, resolve"];
        node [style="rounded,dashed", fillcolor="#f8fafb", color="#8d97a1", fontcolor="#66707a"];
-       comment [label="Comment on lines\n(planned)"];
        finding [label="Tag findings with\nCC components (planned)"];
        report  [label="Export report\nMarkdown/PDF (planned)"];
      }
@@ -230,31 +230,32 @@ skipped cannot contribute references.
    index covers them; ``.qsys`` files are ``skipped`` until the Platform
    Designer frontend exists.
 
-Planned: from a finding to the evaluation report
-------------------------------------------------
+From a comment to the evaluation report
+---------------------------------------
 
-The following workflow is planned (see the requirements in the project
-README); it is described here so that its place in the audit is clear.
+The team discusses the code in review comments (:doc:`comments`); findings
+and reports are planned (see the requirements in the project README) and
+described here so that their place in the audit is clear.
 
 .. graphviz::
-   :caption: Planned review data. Nothing is ever deleted; every change is
-             attributed and timestamped.
-   :alt: Planned flow from a source line to a comment thread, a finding
-         tagged with a Common Criteria component and an exported report.
+   :caption: Review data. Nothing is ever deleted; every change is
+             attributed and timestamped. Dashed steps are planned.
+   :alt: Flow from a source line to a comment thread, a planned finding
+         tagged with a Common Criteria component and a planned report.
 
    digraph planned {
      rankdir=LR;
-     node [style="rounded,dashed,filled", fillcolor="#f8fafb", color="#8d97a1", fontcolor="#66707a"];
      l [label="Line range\nat a commit"];
-     t [label="Comment thread\nreplies, resolve"];
-     f [label="Finding\nCC component + verdict"];
-     r [label="Report\nMarkdown / PDF"];
+     t [label="Comment thread\nreplies, resolve", fillcolor="#e5f0fb", color="#1a73c8"];
+     node [style="rounded,dashed,filled", fillcolor="#f8fafb", color="#8d97a1", fontcolor="#66707a"];
+     f [label="Finding\nCC component + verdict\n(planned)"];
+     r [label="Report\nMarkdown / PDF\n(planned)"];
      l -> t -> f -> r;
    }
 
 Comments are anchored to the project, commit, path, line range and the
-text of those lines; on later versions they are shown where the text still
-matches and marked *outdated* otherwise. Findings carry a Common Criteria
+text of those lines; on other versions they are shown where the text is
+unchanged and listed as *outdated* otherwise. Findings will carry a Common Criteria
 component from a catalogue (CC 3.1 R5, CC:2022, or one imported by an
 administrator) and a verdict. Reports state the tool version, the commits
 and the confidence of every cross-reference they cite.

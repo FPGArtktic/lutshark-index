@@ -10,4 +10,5 @@ User guide
    concepts
    use-cases
    web-ui
+   comments
    api

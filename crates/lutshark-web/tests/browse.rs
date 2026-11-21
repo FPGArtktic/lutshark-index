@@ -133,6 +133,18 @@ fn repos(tag: &str) -> PathBuf {
 }
 
 fn app(tag: &str, role: Role) -> (Router, Arc<dyn IndexStore>) {
+    let (state, store) = state(tag, role);
+    (router(state), store)
+}
+
+/// The app with a review store the test can look into.
+fn app_with_review(tag: &str, role: Role) -> (Router, Arc<MemoryStore>) {
+    let (state, _) = state(tag, role);
+    let review = Arc::new(MemoryStore::new());
+    (router(state.with_review(review.clone())), review)
+}
+
+fn state(tag: &str, role: Role) -> (AppState, Arc<dyn IndexStore>) {
     let root = repos(tag);
     let config = Config {
         auth: AuthConfig {
@@ -153,7 +165,7 @@ fn app(tag: &str, role: Role) -> (Router, Arc<dyn IndexStore>) {
     let report = state.scan_repos(config.repos.as_ref().unwrap());
     assert_eq!(report.indexed, 2, "latest and v1.0 are indexed");
     assert_eq!(report.skipped.len(), 1, "not-a-repo is reported");
-    (router(state), store)
+    (state, store)
 }
 
 async fn get(app: &Router, uri: &str) -> (StatusCode, axum::http::HeaderMap, String) {
@@ -504,8 +516,9 @@ fn sqlite_index_survives_a_restart_and_is_redone_for_another_build() {
     };
     config.validate().unwrap();
     let scan = || {
-        let store = lutshark_web::open_store(&config.storage).unwrap();
-        let state = AppState::new(&config, store.clone()).unwrap();
+        let storage = lutshark_web::open_store(&config.storage).unwrap();
+        let store = storage.index.clone();
+        let state = AppState::with_storage(&config, storage).unwrap();
         (state.scan_repos(config.repos.as_ref().unwrap()), store)
     };
     let (first, _) = scan();
@@ -599,4 +612,262 @@ async fn images_are_shown_and_nothing_else_is_served_raw() {
         src.contains("&lt;script&gt;") && !src.contains("<script>"),
         "{src}"
     );
+}
+
+/// Posts a form as a page of this server would (`Sec-Fetch-Site:
+/// same-origin`), or from another site.
+async fn post(
+    app: &Router,
+    uri: &str,
+    form: &[(&str, &str)],
+    site: &str,
+) -> (StatusCode, axum::http::HeaderMap, String) {
+    let body = form
+        .iter()
+        .map(|(k, v)| format!("{k}={}", urlencode(v)))
+        .collect::<Vec<_>>()
+        .join("&");
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header("sec-fetch-site", site)
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = res.status();
+    let headers = res.headers().clone();
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, String::from_utf8_lossy(&body).into_owned())
+}
+
+fn urlencode(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                char::from(b).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+/// The value of hidden input `name` in a page.
+fn hidden(page: &str, name: &str) -> String {
+    let key = format!("name=\"{name}\" value=\"");
+    let start = page.find(&key).unwrap() + key.len();
+    page[start..].split('"').next().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn review_comments_from_first_comment_to_resolution() {
+    let (app, _) = app("review", Role::Auditor);
+    let file = "/p/demo/v1.0/source/rtl/top.v";
+    let (_, _, page) = get(&app, file).await;
+    assert!(
+        page.contains("class=\"addc\" href=\"?comment=2#new\""),
+        "{page}"
+    );
+    assert!(page.contains(">Comments</a>"));
+
+    // `+` opens the form below the line, anchored to the commit shown.
+    let (_, _, draft) = get(&app, &format!("{file}?comment=1-2")).await;
+    assert!(draft.contains("id=\"new\""), "{draft}");
+    assert!(draft.contains("class=\"cmt-new\""));
+    let commit = hidden(&draft, "commit");
+    assert_eq!(commit.len(), 40);
+
+    let new = |start: &'static str, end: &'static str, body: &'static str| {
+        let commit = commit.clone();
+        let app = app.clone();
+        async move {
+            post(
+                &app,
+                "/p/demo/comment",
+                &[
+                    ("commit", &commit),
+                    ("path", "rtl/top.v"),
+                    ("start", start),
+                    ("end", end),
+                    ("body", body),
+                    ("back", file),
+                ],
+                "same-origin",
+            )
+            .await
+        }
+    };
+    let (status, headers, _) = new("1", "1", "Is clk <b>constrained</b>?").await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers[header::LOCATION], format!("{file}#T1"));
+
+    // Shown below line 1, escaped, attributed.
+    let (_, _, page) = get(&app, file).await;
+    assert!(page.contains("id=\"T1\""));
+    assert!(page.contains("Is clk &lt;b&gt;constrained&lt;/b&gt;?"));
+    assert!(page.contains("<tr id=\"L1\" class=\"cmt\">"), "{page}");
+    assert!(page.contains("anonymous (no login)"));
+
+    // The line changed in `latest`: listed as outdated, not moved.
+    let (_, _, latest) = get(&app, "/p/demo/latest/source/rtl/top.v").await;
+    assert!(latest.contains("Outdated comments"), "{latest}");
+    assert!(!latest.contains("class=\"cmt\""));
+
+    // Lines that do not exist, cross-site posts and empty replies are refused.
+    let (status, _, msg) = new("7", "9", "x").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{msg}");
+    let (status, _, _) = post(
+        &app,
+        "/review/1/reply",
+        &[("body", "forged"), ("back", file)],
+        "cross-site",
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, _) = post(&app, "/review/1/reply", &[("body", "  ")], "same-origin").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Reply, edit, resolve, delete: each is kept in the history.
+    for (uri, form) in [
+        ("/review/1/reply", vec![("body", "Yes, in top.sdc.")]),
+        (
+            "/review/1/comments/1/edit",
+            vec![("body", "Is clk constrained?")],
+        ),
+        ("/review/1/resolve", vec![]),
+        ("/review/1/comments/2/delete", vec![]),
+    ] {
+        let mut form = form;
+        form.push(("back", file));
+        let (status, headers, body) = post(&app, uri, &form, "same-origin").await;
+        assert_eq!(status, StatusCode::SEE_OTHER, "{uri}: {body}");
+        assert_eq!(headers[header::LOCATION], format!("{file}#T1"));
+    }
+    let (_, _, page) = get(&app, file).await;
+    assert!(page.contains("Resolved by anonymous (no login)"));
+    assert!(page.contains("Comment deleted by"));
+    assert!(page.contains("History (2 versions)"));
+    assert!(page.contains("<tr id=\"L1\" class=\"cmt-done\">"));
+
+    let (status, _, api) = get(&app, "/api/v1/comments?project=demo").await;
+    assert_eq!(status, StatusCode::OK);
+    let v: Value = serde_json::from_str(&api).unwrap();
+    let actions: Vec<&str> = v["threads"][0]["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(actions, ["comment", "comment", "edit", "resolve", "delete"]);
+    assert_eq!(v["threads"][0]["anchor"]["commit"], commit.as_str());
+    assert_eq!(
+        v["threads"][0]["anchor"]["excerpt"],
+        "module top(input clk);"
+    );
+
+    // The project list: resolved threads under their own tab.
+    let (_, _, open) = get(&app, "/p/demo/comments").await;
+    assert!(
+        open.contains("Open (0)") && open.contains("Resolved (1)"),
+        "{open}"
+    );
+    let (_, _, resolved) = get(&app, "/p/demo/comments?state=resolved").await;
+    assert!(resolved.contains("id=\"T1\"") && resolved.contains("rtl/top.v"));
+}
+
+#[tokio::test]
+async fn unchanged_lines_carry_a_comment_to_other_versions() {
+    let (app, _) = app("carry", Role::Auditor);
+    let (_, _, draft) = get(&app, "/p/demo/v1.0/source/top.sdc?comment=1").await;
+    let commit = hidden(&draft, "commit");
+    let (status, _, _) = post(
+        &app,
+        "/p/demo/comment",
+        &[
+            ("commit", &commit),
+            ("path", "top.sdc"),
+            ("start", "1"),
+            ("end", "1"),
+            ("body", "20 ns: matches the 50 MHz oscillator"),
+        ],
+        "same-origin",
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    // top.sdc is the same in latest: the thread is on line 1 there too,
+    // marked as coming from v1.0's commit.
+    let (_, _, latest) = get(&app, "/p/demo/latest/source/top.sdc").await;
+    assert!(latest.contains("id=\"T1\""), "{latest}");
+    assert!(latest.contains(&format!("from {}", &commit[..7])) || latest.contains("badge carried"));
+    assert!(!latest.contains("Outdated comments"));
+}
+
+#[tokio::test]
+async fn only_the_author_edits_or_deletes_a_comment() {
+    use lutshark_model::{CommitId, RepoPath};
+    use lutshark_store::ReviewStore;
+    use lutshark_store::review::Anchor;
+    let (app, review) = app_with_review("author", Role::Auditor);
+    let anchor = Anchor {
+        project: "demo".into(),
+        commit: CommitId::new("a".repeat(40)).unwrap(),
+        path: RepoPath::new("top.sdc").unwrap(),
+        start: 1,
+        end: 1,
+        excerpt: "create_clock -period 20 [get_ports clk]".into(),
+    };
+    let t = review
+        .open_thread(&anchor, "alice's", Some("alice"), 1)
+        .unwrap();
+    for action in ["edit", "delete"] {
+        let (status, _, body) = post(
+            &app,
+            &format!("/review/{t}/comments/1/{action}"),
+            &[("body", "changed by someone else")],
+            "same-origin",
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert!(body.contains("Only the author"));
+    }
+    // Anyone with the permission may reply and resolve.
+    let (status, _, _) = post(&app, &format!("/review/{t}/resolve"), &[], "same-origin").await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let thread = review.thread(t).unwrap().unwrap();
+    assert_eq!(thread.comments()[0].body(), "alice's");
+    assert_eq!(thread.events.len(), 2);
+}
+
+#[tokio::test]
+async fn viewers_neither_see_nor_write_comments() {
+    use lutshark_store::ReviewStore;
+    let (app, review) = app_with_review("review-viewer", Role::Viewer);
+    let (_, _, page) = get(&app, "/p/demo/latest/source/top.sdc?comment=1").await;
+    assert!(!page.contains("addc") && !page.contains("id=\"new\""));
+    assert!(!page.contains(">Comments</a>"));
+    let (status, _, _) = get(&app, "/p/demo/comments").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, _) = get(&app, "/api/v1/comments?project=demo").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, _) = post(
+        &app,
+        "/p/demo/comment",
+        &[
+            ("commit", &"a".repeat(40)),
+            ("path", "top.sdc"),
+            ("start", "1"),
+            ("end", "1"),
+            ("body", "x"),
+        ],
+        "same-origin",
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(review.threads("demo", None).unwrap(), []);
 }

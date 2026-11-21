@@ -29,8 +29,17 @@ Permission                viewer    auditor    admin
 ``search``                yes       yes        yes
 ``view_coverage``         no        yes        yes
 ``view_unresolved``       no        yes        yes
+``view_comments``         no        yes        yes
+``comment``               no        yes        yes
 ``manage_index``          no        no         yes
 ========================  ========  =========  =======
+
+Review comments (:doc:`/user/comments`) are not visible to viewers: an
+evaluation team's comments may describe vulnerabilities before they are
+fixed. In mode ``none`` comments can be written only if
+``anonymous_role`` is ``auditor`` or ``admin``; they are then recorded
+without an author and shown as *anonymous (no login)*, so a deployment
+whose comments must be attributable uses mode ``local``.
 
 .. graphviz::
    :caption: How a request is authorised.

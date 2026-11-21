@@ -25,6 +25,7 @@ const MAX_LIMIT: usize = 500;
 const DEFAULT_LIMIT: usize = 50;
 
 mod browse;
+mod comments;
 mod diff;
 mod raw;
 
@@ -50,6 +51,19 @@ pub(crate) fn router(state: AppState) -> Router {
             "/p/{project}/{version}/ident/{name}",
             get(browse::ident_page),
         )
+        .route("/p/{project}/comments", get(comments::project_comments))
+        .route("/p/{project}/comment", post(comments::open_thread))
+        .route("/review/{thread}/reply", post(comments::reply))
+        .route("/review/{thread}/resolve", post(comments::resolve))
+        .route("/review/{thread}/reopen", post(comments::reopen))
+        .route(
+            "/review/{thread}/comments/{comment}/edit",
+            post(comments::edit),
+        )
+        .route(
+            "/review/{thread}/comments/{comment}/delete",
+            post(comments::delete),
+        )
         .route("/p/{project}/compare", get(diff::compare_page))
         .route("/p/{project}/compare/file", get(diff::file_diff_page))
         .route("/about", get(about_page))
@@ -61,6 +75,7 @@ pub(crate) fn router(state: AppState) -> Router {
         .route("/api/v1/whoami", get(whoami))
         .route("/api/v1/symbols", get(symbols))
         .route("/api/v1/coverage", get(coverage))
+        .route("/api/v1/comments", get(comments::api_comments))
         .layer(middleware::map_response(security_headers))
         .with_state(state)
 }
@@ -157,6 +172,8 @@ fn permission_name(p: Permission) -> &'static str {
         Permission::ViewCoverage => "view_coverage",
         Permission::ViewUnresolved => "view_unresolved",
         Permission::ManageIndex => "manage_index",
+        Permission::ViewComments => "view_comments",
+        Permission::Comment => "comment",
     }
 }
 

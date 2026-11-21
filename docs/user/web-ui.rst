@@ -324,6 +324,14 @@ and every answer is sandboxed (``Content-Security-Policy: ... sandbox``),
 so a hostile SVG opened directly runs no script. Any other file is
 refused with ``415``.
 
+Review comments
+---------------
+
+Auditors and admins see the review threads of a file below the lines they
+are about, a **+** next to each line number to start one, and
+**Comments** in the toolbar for all threads of the project. See
+:doc:`comments`.
+
 Coverage
 --------
 
