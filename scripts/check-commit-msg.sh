@@ -10,7 +10,7 @@
 
 set -euo pipefail
 
-SUBSYSTEMS='model|hdl-verilog|hdl-vhdl|lexical|qsys|tcl|git|store|auth|web|docs|ci|build|container'
+SUBSYSTEMS='model|hdl-verilog|hdl-vhdl|lexical|qsys|pdf|tcl|git|store|auth|web|docs|ci|build|container'
 
 # Published commits whose Fixes: trailer is known to be wrong. History is
 # never rewritten, so they are listed here with the correct reference.

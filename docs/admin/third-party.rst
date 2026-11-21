@@ -27,11 +27,33 @@ rusqlite, SQLite
    compiles the SQLite C library (public domain) into the binary, so the
    version is the same on every system and no system library is used
    (ADR-0007).
+typst, typst-layout, typst-pdf
+   Typesetting of PDF reports in process (Apache-2.0, ADR-0012). Two
+   dependencies are allowed as single-crate exceptions in ``deny.toml``
+   and ``about.toml``: ``roman-numerals-rs`` (0BSD OR CC0-1.0) and the
+   build-time ``ar_archive_writer`` (Apache-2.0 WITH LLVM-exception).
 quick-xml
    Reader of Platform Designer ``.qsys`` files (MIT). No DTD processing,
    no external entities (ADR-0011).
 axum, tokio, hyper
    HTTP server stack (MIT).
+
+Fonts
+-----
+
+Compiled into the binary for PDF reports and embedded (as subsets) in
+every PDF:
+
+Roboto (Regular, Bold, Italic, Bold Italic)
+   Release 2017-08-02 as packaged by Debian (``fonts-roboto-unhinted``),
+   Copyright 2015 Google Inc., Apache License 2.0.
+Go Mono (Regular, Bold)
+   The Go fonts by Bigelow & Holmes as packaged by Debian (``fonts-go``),
+   BSD-3-Clause.
+
+The licence texts are in ``crates/lutshark-pdf/fonts/`` and, in container
+images, in ``/usr/share/doc/lutshark/fonts/``. Fonts under the SIL Open
+Font License were deliberately not used (owner decision, ADR-0012).
 
 External programs
 -----------------

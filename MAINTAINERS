@@ -61,6 +61,12 @@ L:	https://github.com/FPGArtktic/lutshark-index/issues
 S:	Maintained
 F:	crates/lutshark-lexical/
 
+PDF DOCUMENTS
+M:	Mateusz Okulanis <FPGArtktic@outlook.com>
+L:	https://github.com/FPGArtktic/lutshark-index/issues
+S:	Maintained
+F:	crates/lutshark-pdf/
+
 PLATFORM DESIGNER FRONTEND
 M:	Mateusz Okulanis <FPGArtktic@outlook.com>
 L:	https://github.com/FPGArtktic/lutshark-index/issues

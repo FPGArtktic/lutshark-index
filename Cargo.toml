@@ -14,12 +14,13 @@ members = [
   "crates/lutshark-git",
   "crates/lutshark-lexical",
   "crates/lutshark-qsys",
+  "crates/lutshark-pdf",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.92"
 license = "AGPL-3.0-only"
 repository = "https://github.com/FPGArtktic/lutshark-index"
 authors = ["Mateusz Okulanis"]
@@ -56,6 +57,12 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 # on the in-memory text: no DTD processing, no external entities, only
 # the predefined entities are decoded. No default features.
 quick-xml = { version = "0.42", default-features = false }
+# PDF reports typeset in process (ADR-0012): Typst compiler, layout and
+# PDF export, Apache-2.0. No typst-assets: the fonts are our own files
+# (Roboto Apache-2.0, Go Mono BSD-3-Clause), no package downloads.
+typst = "0.15.1"
+typst-layout = "0.15.1"
+typst-pdf = "0.15.1"
 rcgen = { version = "0.13", default-features = false, features = ["aws_lc_rs", "pem"] }
 # TLS: aws-lc-rs is the only crypto provider (hybrid post-quantum key
 # exchange X25519MLKEM768); ring is deliberately not enabled.

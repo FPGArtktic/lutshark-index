@@ -57,6 +57,7 @@ Subject line
   ``hdl-vhdl``      ``crates/lutshark-hdl-vhdl/``
   ``lexical``       ``crates/lutshark-lexical/``
   ``qsys``          ``crates/lutshark-qsys/``
+  ``pdf``           ``crates/lutshark-pdf/``
   ``tcl``           ``crates/lutshark-tcl/``
   ``git``           ``crates/lutshark-git/``
   ``store``         ``crates/lutshark-store/``

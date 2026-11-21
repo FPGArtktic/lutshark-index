@@ -4,7 +4,7 @@
 ADR-0010: Reports as Markdown and print-ready HTML; PDF from the browser
 ========================================================================
 
-:Status: accepted
+:Status: accepted; the PDF part superseded by ADR-0012
 :Date: 2026-11-21
 
 Context

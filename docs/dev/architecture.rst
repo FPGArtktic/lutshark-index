@@ -22,17 +22,18 @@ Crates
      tcl [label="lutshark-tcl\nsandboxed Tcl"];
      lex [label="lutshark-lexical\nlexical index, colouring"];
      qsys [label="lutshark-qsys\nPlatform Designer XML"];
+     pdf [label="lutshark-pdf\nTypst, PDF reports"];
      v [label="lutshark-hdl-verilog\n(backend open, ADR-0003)", style="rounded,dashed,filled"];
      vh [label="lutshark-hdl-vhdl\n(stub)", style="rounded,dashed,filled"];
      model [label="lutshark-model\ntypes, Frontend trait", fillcolor="#e8f5ee", color="#1d8a4e"];
-     web -> {auth store git tcl lex qsys v vh};
+     web -> {auth store git tcl lex qsys pdf v vh};
      {store git tcl lex qsys v vh} -> model;
    }
 
 Dependencies point strictly downward: ``web -> {auth, store, frontends,
 tcl} -> model``. ``lutshark-model`` depends on nothing in the workspace.
 Frontends never depend on each other, on ``store`` or on ``web``.
-``lutshark-auth`` does not depend on ``lutshark-model``.
+``lutshark-auth`` and ``lutshark-pdf`` do not depend on ``lutshark-model``.
 
 Data flow
 ---------

@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+
+[package]
+name = "lutshark-pdf"
+description = "PDF documents of lutshark-index, typeset in process with Typst"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+# The embedded fonts are not AGPL; their licences ship next to them.
+include = ["src/**", "fonts/**", "Cargo.toml"]
+
+[dependencies]
+thiserror.workspace = true
+typst.workspace = true
+typst-layout.workspace = true
+typst-pdf.workspace = true
+
+[lints]
+workspace = true

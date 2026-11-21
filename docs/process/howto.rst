@@ -40,7 +40,7 @@ Where things are
    (core types and the ``Frontend`` trait), ``lutshark-hdl-verilog``,
    ``lutshark-hdl-vhdl``, ``lutshark-tcl`` (the Tcl sandbox),
    ``lutshark-lexical`` (the lexical index), ``lutshark-qsys`` (Platform
-   Designer files),
+   Designer files), ``lutshark-pdf`` (PDF typesetting),
    ``lutshark-store``, ``lutshark-auth`` and ``lutshark-web`` (the
    ``lutshark`` binary).
 

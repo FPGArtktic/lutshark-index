@@ -14,5 +14,12 @@ Their licences and attributions are generated at build time with
 All dependencies are restricted by deny.toml to licences compatible with
 both AGPL-3.0 and the commercial licence.
 
+Fonts compiled into the binary for PDF reports (licence texts in
+crates/lutshark-pdf/fonts/ and, in container images, in
+/usr/share/doc/lutshark/fonts/):
+
+  Roboto, Copyright 2015 Google Inc., Apache License 2.0.
+  Go Mono, Copyright (c) 2016 Bigelow & Holmes Inc., BSD-3-Clause.
+
 External tools executed as separate processes (not linked) are listed in
 docs/admin/third-party.rst.

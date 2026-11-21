@@ -27,6 +27,16 @@ allow = [
 ]
 confidence-threshold = 0.93
 
+# Exceptions for single crates, approved by the owner on 2026-11-22 for
+# the Typst PDF engine (ADR-0012). Both licences permit use in the AGPL
+# and in the commercial build.
+exceptions = [
+  # Public-domain-like (0BSD OR CC0-1.0); dependency of typst.
+  { allow = ["0BSD"], crate = "roman-numerals-rs" },
+  # Apache-2.0 with the LLVM exception; build-time dependency.
+  { allow = ["Apache-2.0 WITH LLVM-exception"], crate = "ar_archive_writer" },
+]
+
 [licenses.private]
 # Workspace crates are AGPL-3.0-only by definition and are not published.
 ignore = true

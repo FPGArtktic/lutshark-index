@@ -38,6 +38,9 @@ FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=build /src/target/release/lutshark /usr/local/bin/lutshark
 COPY --from=build /src/LICENSE /src/NOTICE /src/COMMERCIAL.md \
      /src/THIRD-PARTY-NOTICES.html /usr/share/doc/lutshark/
+# Licences of the fonts compiled into the binary for PDF reports.
+COPY --from=build /src/crates/lutshark-pdf/fonts/Roboto-LICENSE \
+     /src/crates/lutshark-pdf/fonts/GoMono-LICENSE /usr/share/doc/lutshark/fonts/
 COPY --from=build /src/config/container.toml /etc/lutshark/lutshark.toml
 COPY --from=build --chown=65532:65532 /out/var/lib/lutshark /var/lib/lutshark
 COPY --from=build --chown=65532:65532 /out/srv/lutshark /srv/lutshark
