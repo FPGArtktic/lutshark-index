@@ -1075,6 +1075,19 @@ async fn reports_quote_the_code_and_state_where_it_comes_from() {
         "AGPL footer"
     );
 
+    // An empty choice never becomes an empty report.
+    let (status, _, form) = get(&app, "/p/demo/report?scope=all&sel=1&format=html").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(form.contains("No item is ticked."), "{form}");
+    assert!(!form.contains("Evaluation report: demo"));
+    // Apply filters starts over with every matching item ticked.
+    let (_, _, form) = get(&app, "/p/demo/report?scope=all&sel=1&apply=1").await;
+    assert!(
+        form.contains("value=\"1\" checked> <b>T1</b>")
+            && form.contains("value=\"2\" checked> <b>T2</b>"),
+        "{form}"
+    );
+
     let (viewer, _) = crate::app("report-viewer", Role::Viewer);
     let (status, _, _) = get(&viewer, "/p/demo/report?format=md").await;
     assert_eq!(status, StatusCode::FORBIDDEN);

@@ -19,6 +19,8 @@
 //!   against the repository, not guessed.
 //! * User text is escaped for the output format (HTML or Markdown), so a
 //!   comment cannot inject markup into the report.
+//! * A report is never made from an empty manual choice: the form says
+//!   so instead of producing an empty document.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -87,7 +89,9 @@ impl Selection {
             "all" => Scope::All,
             _ => Scope::Findings,
         };
-        let threads = (get("sel") == "1").then(|| {
+        // "Apply filters" starts a new choice: the ticked items were listed
+        // under the previous filters.
+        let threads = (get("sel") == "1" && get("apply") != "1").then(|| {
             fields
                 .iter()
                 .filter(|(k, _)| k == "t")
@@ -709,11 +713,30 @@ fn html_comments(t: &Thread, history: bool) -> String {
 
 // ----- the page ----------------------------------------------------------------
 
+/// What an empty item list says: no findings yet is not the same as a
+/// filter that matches nothing.
+fn empty_list_text(sel: &Selection, threads: &[Thread]) -> String {
+    if sel.scope != Scope::Findings || threads.iter().any(|t| t.finding().is_some()) {
+        return "Nothing matches these filters.".to_owned();
+    }
+    match threads.iter().filter(|t| t.resolution().is_none()).count() {
+        0 => "No Common Criteria findings in this project yet.".to_owned(),
+        1 => "No Common Criteria findings in this project yet. 1 open comment thread exists: \
+              choose \u{201c}open threads\u{201d} to report it."
+            .to_owned(),
+        open => format!(
+            "No Common Criteria findings in this project yet. {open} open comment threads \
+             exist: choose \u{201c}open threads\u{201d} to report them."
+        ),
+    }
+}
+
 fn selection_form(
     project: &str,
     sel: &Selection,
     threads: &[Thread],
     matching: &[&Thread],
+    notice: Option<&str>,
 ) -> String {
     let used: BTreeSet<String> = threads
         .iter()
@@ -785,8 +808,15 @@ fn selection_form(
         );
     }
     if list.is_empty() {
-        list.push_str("<p class=\"muted\">Nothing matches these filters.</p>");
+        let _ = write!(
+            list,
+            "<p class=\"muted\">{}</p>",
+            escape(&empty_list_text(sel, threads))
+        );
     }
+    let notice = notice.map_or_else(String::new, |n| {
+        format!("<div class=\"alert\" role=\"alert\">{}</div>", escape(n))
+    });
     format!(
         "<div class=\"toolbar\"><h1 class=\"crumbs\"><a href=\"{comments}\">{p}</a> / report</h1></div>\
          <form class=\"card pad findingform\" method=\"get\" action=\"\">\
@@ -794,9 +824,9 @@ fn selection_form(
          <fieldset class=\"verdicts\"><legend>Filters</legend><select name=\"verdict\">{verdicts}</select> \
          <select name=\"component\">{comps}</select> \
          <label><input type=\"checkbox\" name=\"history\" value=\"1\"{hist}> include edit history</label> \
-         <button class=\"btn small ghost\" type=\"submit\">Apply filters</button></fieldset>\
+         <button class=\"btn small ghost\" type=\"submit\" name=\"apply\" value=\"1\">Apply filters</button></fieldset>\
          <fieldset><legend>Items ({n})</legend><input type=\"hidden\" name=\"sel\" value=\"1\">{list}</fieldset>\
-         <div class=\"actions\"><button class=\"btn\" type=\"submit\" name=\"format\" value=\"html\">Printable report</button>\
+         {notice}<div class=\"actions\"><button class=\"btn\" type=\"submit\" name=\"format\" value=\"html\">Printable report</button>\
          <button class=\"btn ghost\" type=\"submit\" name=\"format\" value=\"md\">Download Markdown</button>\
          <span class=\"muted\">For a PDF, open the printable report and use the browser's Print, Save as PDF.</span></div></form>",
         comments = escape(&list_url(project)),
@@ -847,17 +877,23 @@ pub(super) async fn report(
             b.id,
         ))
     });
-    if sel.format != "html" && sel.format != "md" {
+    let chosen: Vec<&Thread> = matching.iter().copied().filter(|t| sel.chosen(t)).collect();
+    let download = matches!(sel.format.as_str(), "html" | "md");
+    if !download || chosen.is_empty() {
+        let notice = (download && chosen.is_empty()).then_some(if matching.is_empty() {
+            "Nothing to report: no item matches these filters."
+        } else {
+            "No item is ticked. Tick at least one item, or Apply filters to start over with all of them."
+        });
         let mut c = chrome(&state, &headers, Nav::Projects, "/projects");
         c.principal = Some(&principal);
         return Html(page(
             &format!("Report \u{b7} {project}"),
             &c,
-            &selection_form(&info.name, &sel, &threads, &matching),
+            &selection_form(&info.name, &sel, &threads, &matching, notice),
         ))
         .into_response();
     }
-    let chosen: Vec<&Thread> = matching.iter().copied().filter(|t| sel.chosen(t)).collect();
     render(&state, &headers, &principal, &info, &sel, &chosen).await
 }
 

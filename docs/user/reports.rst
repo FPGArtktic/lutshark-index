@@ -20,8 +20,10 @@ Making a report
    or go to ``/p/<project>/report``).
 2. Choose the contents: **findings** (default), **open threads** or **all
    threads**; optionally a verdict, a component, and whether to include the
-   edit history of comments. **Apply filters** updates the list.
-3. Untick items you do not want.
+   edit history of comments. **Apply filters** updates the list and ticks
+   every item that matches.
+3. Untick items you do not want. Only ticked items go into the report; if
+   none is ticked, the form says so instead of making an empty report.
 4. Click **Printable report**, or **Download Markdown**.
 
 .. figure:: ../_static/screenshots/report-form.png
