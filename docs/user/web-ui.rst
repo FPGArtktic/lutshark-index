@@ -126,14 +126,25 @@ looking at. Switching the version keeps you on the identifier.
    The port ``led``: declared in ``blinky_top.v``, constrained by twelve
    QSF lines and one SDC line.
 
-Line numbers in the reference list show the confidence of the link (see
+The reference list has one row per reference: the line, the confidence
+level, the kind of relation (constraint, instantiation, port connection,
+mention, ...), and the reason or command the tool recorded, with the
+frontend and version that produced it. Files with more than twenty
+references show the rest folded. The subtitle counts the references per
+level, and *What the confidence levels mean* explains them (see
 :doc:`concepts`):
 
-* green: ``resolved``, for example a QSF/SDC command executed in the Tcl
-  sandbox whose target is a port of the top-level entity;
-* solid: ``heuristic``, exactly one declaration of that name fits;
-* dashed: ``unresolved``, none or several fit; hover for the reason;
-* blue background: an instantiation.
+* ``= exact`` (filled green): the relation is written literally at that
+  line;
+* ``✓ resolved`` (green outline): for example a QSF/SDC command executed in
+  the Tcl sandbox whose target is a port of the top-level entity;
+* ``~ heuristic`` (grey): exactly one declaration of that name fits;
+* ``? unresolved`` (amber, dashed): none or several fit; the reason says
+  which.
+
+*Compact view* (``?view=compact``) shows one number per line instead, in
+the same colours, with the reasons in the tooltip; instantiations have a
+blue background.
 
 Clicking a line number opens the file there. The clicked line is
 highlighted in blue, and every other line of that file that declares or
@@ -264,8 +275,8 @@ reference on the identifier page:
 * ``heuristic`` when no top-level entity is known but exactly one port in
   the whole version has that name;
 * ``unresolved`` otherwise (several matches, wildcards such as
-  ``key[*]``/``*sync*``, or hierarchical paths); the reason is shown when
-  hovering the line number.
+  ``key[*]``/``*sync*``, or hierarchical paths); the reason is shown in
+  the row of the reference.
 
 Comparing versions
 ------------------

@@ -30,6 +30,7 @@ mod coverage;
 mod diff;
 mod findings;
 mod raw;
+mod refs;
 mod report;
 
 pub(crate) use raw::has_image_extension;

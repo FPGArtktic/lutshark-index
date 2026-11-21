@@ -87,10 +87,10 @@ often depends on which pins a signal really leaves on and how it is timed.
 
 1. Open the top-level file and click the port name (here ``led``).
 2. The identifier page lists the declaration and, grouped by file, every
-   line that refers to it. Green line numbers are ``resolved``: the Tcl
-   sandbox executed the QSF/SDC command and the indexer matched its target
-   to a port of the ``TOP_LEVEL_ENTITY``. Hover a number for the command
-   and the reason.
+   line that refers to it, one row per reference with the command and the
+   reason. ``resolved`` rows: the Tcl sandbox executed the QSF/SDC command
+   and the indexer matched its target to a port of the
+   ``TOP_LEVEL_ENTITY``.
 
    .. figure:: ../_static/screenshots/ident-port.png
       :alt: Identifier page of led with a declaration in blinky_top.v and

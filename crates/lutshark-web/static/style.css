@@ -557,8 +557,11 @@ a.ref, span.ref {
   color: var(--text);
 }
 a.ref:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
-.ref.unresolved { border-style: dashed; color: var(--muted); }
-.ref.resolved, .ref.exact { border-color: var(--ok); color: var(--ok); font-weight: 650; }
+/* Four confidence levels, each distinct; unresolved draws attention. */
+.ref.exact { background: var(--ok); border-color: var(--ok); color: var(--surface); font-weight: 650; }
+.ref.resolved { border-color: var(--ok); color: var(--ok); font-weight: 650; }
+.ref.heuristic { border-color: var(--muted); color: var(--text); }
+.ref.unresolved { border-style: dashed; border-color: var(--warn); color: var(--warn); font-weight: 650; }
 .ref.instantiation { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 
 /* ----- Markdown ---------------------------------------------------- */
@@ -977,3 +980,30 @@ a.stat:hover { border-color: var(--accent); }
 .stat.lexical b { color: var(--muted); }
 p.legend { color: var(--muted); font-size: .88rem; max-width: 70rem; }
 p.filters a.on { font-weight: 600; }
+
+/* Identifier page: one row per reference, the reason as text. */
+.lvl {
+  display: inline-block;
+  padding: 0 7px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: .78rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.lvl.exact { background: var(--ok); border-color: var(--ok); color: var(--surface); }
+.lvl.resolved { border-color: var(--ok); color: var(--ok); }
+.lvl.heuristic { border-color: var(--muted); color: var(--text); font-weight: 500; }
+.lvl.unresolved { border-style: dashed; border-color: var(--warn); color: var(--warn); }
+.fileblock { min-width: 0; flex: 1; }
+table.reflist { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: .88rem; }
+table.reflist td { padding: 3px 8px 3px 0; vertical-align: top; border-top: 1px solid var(--border); }
+table.reflist td.ln { width: 4.5em; font-family: var(--mono); }
+table.reflist td.kind { width: 9em; color: var(--muted); white-space: nowrap; }
+table.reflist td.why { overflow-wrap: anywhere; font-family: var(--mono); font-size: .82rem; }
+table.reflist .prov { display: block; color: var(--muted); font-family: inherit; font-size: .72rem; }
+details.more > summary, details.levels > summary { cursor: pointer; color: var(--accent); font-size: .88rem; }
+details.levels { margin: -4px 0 12px; }
+details.levels dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 8px 0 0; font-size: .88rem; }
+details.levels dd { margin: 0; color: var(--muted); }
+.viewswitch { font-size: .8rem; font-weight: 500; margin-left: 10px; }

@@ -18,7 +18,7 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use lutshark_auth::{Permission, Principal};
 use lutshark_git::{EntryKind, GitError, Version, VersionKind};
 use lutshark_lexical::TokKind;
-use lutshark_model::{Confidence, Language, RepoPath};
+use lutshark_model::{Language, RepoPath};
 use serde::Deserialize;
 
 use super::{chrome, empty_state, enum_name, page_denied, url_encode};
@@ -1280,6 +1280,7 @@ pub(super) async fn ident_page(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path((project, version, name)): Path<(String, String, String)>,
+    Query(params): Query<IdentParams>,
 ) -> Response {
     let principal = match access(&state, &headers, Some(Permission::Browse)) {
         Ok(p) => p,
@@ -1334,7 +1335,17 @@ pub(super) async fn ident_page(
         .definitions
         .first()
         .map_or(requested, |d| d.name.clone());
-    render_ident(&state, &headers, &principal, &info, &v, &shown, &ident)
+    let compact = params.view.as_deref() == Some("compact");
+    render_ident(
+        &state, &headers, &principal, &info, &v, &shown, &ident, compact,
+    )
+}
+
+/// Query of an identifier page.
+#[derive(Debug, Default, Deserialize)]
+pub(super) struct IdentParams {
+    /// `compact`: one chip per line instead of one row per reference.
+    view: Option<String>,
 }
 
 #[allow(clippy::too_many_arguments)] // page context plus the result
@@ -1346,6 +1357,7 @@ fn render_ident(
     v: &Version,
     shown: &str,
     ident: &lutshark_store::Identifier,
+    compact: bool,
 ) -> Response {
     let here = ident_url(&info.name, &v.name, shown);
     let mut c = chrome(state, headers, Nav::Projects, &here);
@@ -1385,44 +1397,19 @@ fn render_ident(
     } else {
         refs.push_str("<ul class=\"card list refs\">");
         for (path, rs) in &by_file {
+            let href = |line: u32| src(path, line);
             let _ = write!(
                 refs,
-                "<li><span class=\"tile\">{}</span><span><a class=\"name\" href=\"{}\">{}</a><br><span class=\"lines\">",
+                "<li><span class=\"tile\">{}</span><span class=\"fileblock\"><a class=\"name\" href=\"{}\">{}</a>{}</span>\
+                 <span class=\"meta\"><span class=\"badge\">{}</span></span></li>",
                 svg(icon::FILE),
                 escape(&marked_file_url(&info.name, &v.name, path, shown)),
-                escape(path)
-            );
-            // One link per line; a line counts as an instantiation if any
-            // mention on it is one, and as resolved if any mention is.
-            let mut lines: std::collections::BTreeMap<u32, (bool, Confidence, Vec<String>)> =
-                std::collections::BTreeMap::new();
-            for r in rs {
-                let e = lines.entry(r.location.start.line()).or_insert((
-                    false,
-                    Confidence::Unresolved,
-                    Vec::new(),
-                ));
-                e.0 |= r.kind == lutshark_model::ReferenceKind::Instantiation;
-                e.1 = e.1.max(r.confidence);
-                let kind = enum_name(&r.kind);
-                e.2.push(match &r.detail {
-                    Some(d) => format!("{kind}, {}: {d}", r.confidence),
-                    None => format!("{kind}, {}", r.confidence),
-                });
-            }
-            for (line, (inst, conf, titles)) in &lines {
-                let _ = write!(
-                    refs,
-                    "<a class=\"ref {}{}\" href=\"{}\" title=\"{}\">{line}</a>",
-                    conf.as_str(),
-                    if *inst { " instantiation" } else { "" },
-                    escape(&src(path, *line)),
-                    escape(&titles.join("; "))
-                );
-            }
-            let _ = write!(
-                refs,
-                "</span></span><span class=\"meta\"><span class=\"badge\">{}</span></span></li>",
+                escape(path),
+                if compact {
+                    format!("<br>{}", super::refs::file_chips(rs, &href))
+                } else {
+                    super::refs::file_rows(rs, &href)
+                },
                 rs.len()
             );
         }
@@ -1431,11 +1418,25 @@ fn render_ident(
     let body = format!(
         "<div class=\"toolbar\"><h1 class=\"crumbs\"><a href=\"{root}\">{proj}</a> <span class=\"sep\">/</span> \
          <span class=\"identname\">{name}</span></h1>{panel}</div>\
-         <p class=\"subtitle\">{nd} declaration{pd} &middot; {nr} reference{pr} &middot; links are \
-         <span class=\"ref resolved\">resolved</span>, <span class=\"ref heuristic\">heuristic</span> or \
-         <span class=\"ref unresolved\">unresolved</span>; <span class=\"ref heuristic instantiation\">instantiations</span> \
-         are marked; hover a line for the command and the reason</p>\
-         <h2 class=\"section\">Defined in</h2>{defs}<h2 class=\"section\">Referenced in</h2>{refs}",
+         <p class=\"subtitle\">{nd} declaration{pd} &middot; {nr} reference{pr}{totals}</p>{legend}\
+         <h2 class=\"section\">Defined in</h2>{defs}\
+         <h2 class=\"section\">Referenced in <a class=\"viewswitch\" href=\"{switch}\">{switch_label}</a></h2>{refs}",
+        totals = if ident.references.is_empty() {
+            String::new()
+        } else {
+            format!(": {}", super::refs::totals(&ident.references))
+        },
+        legend = super::refs::legend(),
+        switch = escape(&if compact {
+            here.clone()
+        } else {
+            format!("{here}?view=compact")
+        }),
+        switch_label = if compact {
+            "one row per reference"
+        } else {
+            "compact view"
+        },
         root = escape(&version_url(&info.name, &v.name)),
         proj = escape(&info.name),
         name = escape(shown),

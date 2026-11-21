@@ -306,7 +306,14 @@ async fn identifier_page_lists_definitions_and_references() {
     assert!(body.contains("Defined in"));
     assert!(body.contains("rtl/top.v:1"), "port declaration");
     assert!(body.contains("top.sdc"), "mentioned in the SDC");
-    assert!(body.contains("class=\"ref "));
+    // One row per reference, the level as a word, the reason as text.
+    assert!(body.contains("<table class=\"reflist\">"), "{body}");
+    assert!(body.contains("<span class=\"lvl "));
+    assert!(body.contains("<td class=\"why\">"));
+    assert!(body.contains("What the confidence levels mean"));
+    // The compact view keeps one chip per line.
+    let (_, _, compact) = get(&app, "/p/demo/latest/ident/clk?view=compact").await;
+    assert!(compact.contains("class=\"ref ") && !compact.contains("class=\"reflist\""));
     // Line links open the file with the identifier marked.
     assert!(
         body.contains("href=\"/p/demo/latest/source/rtl/top.v?mark=clk&amp;at=1#L1\""),
