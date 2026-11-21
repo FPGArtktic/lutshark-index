@@ -22,13 +22,16 @@
 //! * Every input file gets a coverage entry, `partial` with the reason
 //!   that only a lexical index was built.
 //!
-//! The same lexers drive syntax highlighting in the web UI ([`highlight`]).
+//! The same lexers drive syntax highlighting in the web UI ([`highlight`]),
+//! which also covers Platform Designer XML ([`xml`]); those files are
+//! indexed by their own frontend, not here.
 
 pub mod c;
 pub mod tcl;
 mod token;
 pub mod verilog;
 pub mod vhdl;
+pub mod xml;
 
 use std::collections::BTreeMap;
 
@@ -110,6 +113,9 @@ fn software(lang: Language) -> bool {
 /// Tokens of `src` for syntax highlighting, if the language is supported.
 #[must_use]
 pub fn highlight(lang: Language, src: &str) -> Option<Vec<Tok>> {
+    if matches!(lang, Language::Qsys | Language::Ip) {
+        return Some(xml::lex(src));
+    }
     Some(match family(lang)? {
         Family::Verilog => verilog::lex(src),
         Family::Vhdl => vhdl::lex(src),
