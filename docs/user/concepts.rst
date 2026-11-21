@@ -117,6 +117,20 @@ What produces which links today:
   Prototypes are not declarations (a call would otherwise be ambiguous
   between the header and the definition), and member names after ``.``
   and ``->`` are not linked.
-* **Semantic HDL frontends** (elaboration, drivers and loads) and
-  **Platform Designer** files (``.qsys``, ``.ip``) are not implemented yet;
-  ``.qsys`` and ``.ip`` files are reported as ``skipped``.
+* **Platform Designer** (ADR-0011): ``.qsys`` systems and the IP-XACT
+  ``.ip`` files of Quartus Pro are read as XML.
+  The system, its instances and its exported interfaces are declarations;
+  connections and exports link to the instance in the same file
+  (``exact``) and to the interface of its component, which a ``_hw.tcl``
+  in the repository or another system declares (``heuristic``: Platform
+  Designer's IP search paths are not evaluated), or which the ``.ip``
+  file named by a Quartus Pro system declares (``resolved``). ``_hw.tcl`` interface
+  ports link to the port of the component's top-level HDL module
+  (``resolved`` when that module lies next to the ``_hw.tcl``). In the
+  HDL, the instantiation of a system and its generated ports
+  (``<export>_<signal>``) link to the system and its exports
+  (``heuristic``), and so do other mentions of a system or component
+  name, for example in the ``qsys-script`` that generates a system. Quartus library IP is not in the repository and stays
+  ``unresolved``, with the reason.
+* **Semantic HDL frontends** (elaboration, drivers and loads) are not
+  implemented yet.

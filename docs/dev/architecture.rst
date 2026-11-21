@@ -21,11 +21,12 @@ Crates
      git [label="lutshark-git\ngix, read-only"];
      tcl [label="lutshark-tcl\nsandboxed Tcl"];
      lex [label="lutshark-lexical\nlexical index, colouring"];
+     qsys [label="lutshark-qsys\nPlatform Designer XML"];
      v [label="lutshark-hdl-verilog\n(backend open, ADR-0003)", style="rounded,dashed,filled"];
      vh [label="lutshark-hdl-vhdl\n(stub)", style="rounded,dashed,filled"];
      model [label="lutshark-model\ntypes, Frontend trait", fillcolor="#e8f5ee", color="#1d8a4e"];
-     web -> {auth store git tcl lex v vh};
-     {store git tcl lex v vh} -> model;
+     web -> {auth store git tcl lex qsys v vh};
+     {store git tcl lex qsys v vh} -> model;
    }
 
 Dependencies point strictly downward: ``web -> {auth, store, frontends,
@@ -49,15 +50,16 @@ Data flow
      subgraph cluster_fe {
        label="Frontends, first that accepts a file"; style="rounded,dashed"; color="#8d97a1";
        tcl [label="tcl\nSDC QSF QIP _hw.tcl"];
+       qsys [label="qsys\n.qsys systems"];
        lex [label="lexical\nHDL, other Tcl"];
        hdl [label="verilog / vhdl\n(stubs)", style="rounded,dashed,filled"];
      }
-     link [label="link_constraints\nports, top entity"];
+     link [label="link_constraints\nports, top entity;\nplatform::link\nPlatform Designer"];
      store [label="IndexStore\nper commit", shape=cylinder, fillcolor="#e8f5ee", color="#1d8a4e"];
      web [label="Web pages\nand /api/v1"];
      repos -> cat -> git;
-     git -> {tcl lex hdl};
-     {tcl lex hdl} -> link -> store -> web;
+     git -> {tcl qsys lex hdl};
+     {tcl qsys lex hdl} -> link -> store -> web;
      web -> cat [label="unknown commit:\nindex on demand", style=dashed, constraint=false];
    }
 

@@ -81,9 +81,10 @@ next one. lutshark-index is designed to produce that evidence:
 |---|---|
 | **Browse like Elixir** | Every repository in `[repos] root` is a project. Switch between `latest`, branches, tags and recent commits in one click; open any commit by id. In a file, the version panel lists only the commits that changed it. |
 | **Cross-references** | Every identifier is a link. Its page lists declarations and every referencing line, grouped by file and coloured by confidence. Opening a file from it marks all uses of the identifier with a bar and a ruler. |
-| **Syntax colouring** | Verilog/SystemVerilog, VHDL, the Tcl-based Quartus files (SDC, QSF, QIP, `_hw.tcl`) and C/C++ (HLS, Nios II/V and HPS software). |
+| **Syntax colouring** | Verilog/SystemVerilog, VHDL, the Tcl-based Quartus files (SDC, QSF, QIP, `_hw.tcl`), Platform Designer XML and C/C++ (HLS, Nios II/V and HPS software). |
 | **C and C++** | HLS sources and processor software next to the HDL: macros, types, enumerators and function definitions are declarations, calls link to them (heuristic, no preprocessor); C names never link to HDL names. |
 | **Tcl sandbox** | SDC/QSF files are *executed* in an own sandboxed Tcl interpreter (no `tclsh`, no Quartus, allow-listed commands only). The *Evaluated* view shows each line as Quartus sees it: variables substituted, loops unrolled. Constraints become references to the ports of the top-level entity; `create_clock` declares clocks. |
+| **Platform Designer** | `.qsys` systems (Standard and Pro) and IP-XACT `.ip` files are read as XML: instances link to their `_hw.tcl` component, sub-system or `.ip` file, connections and exports to the component's interface (with the base address of Avalon/AXI connections), `_hw.tcl` interface ports to the HDL port, and the HDL instantiation of a system and its generated `<export>_<signal>` ports back to the system. Quartus library IP that is not in the repository stays `unresolved`, with the reason. |
 | **Compare versions** | Any two versions: commits in between (message, author, date), changed files with line counts, and per-file diffs side by side or unified, with colouring and links. |
 | **Markdown and images** | READMEs and `.md` files rendered like on GitHub, safely: raw HTML shown as text, images of the repository shown, remote images never loaded, links kept inside the browser. Image files open as pictures. |
 | **Coverage** | Per version, every file is `indexed`, `partial`, `skipped` or `failed`, with the reason. |
@@ -110,9 +111,11 @@ flowchart LR
 flowchart LR
   R[("repos root<br/>git repositories")] --> G["lutshark-git<br/>files of one commit"]
   G --> T["tcl frontend<br/>sandboxed Tcl:<br/>SDC QSF QIP _hw.tcl"]
+  G --> Q["qsys frontend<br/>Platform Designer XML:<br/>.qsys .ip"]
   G --> L["lexical frontend<br/>HDL, other Tcl"]
   G --> H["semantic HDL<br/>(planned)"]
-  T --> K["link constraints<br/>to top-level ports"]
+  T --> K["link constraints to top-level ports;<br/>link Platform Designer<br/>components, interfaces, HDL ports"]
+  Q --> K
   L --> K
   H -.-> K
   K --> S[("index per commit")]
@@ -120,7 +123,7 @@ flowchart LR
   classDef done fill:#e5f0fb,stroke:#1a73c8,color:#1d2329
   classDef data fill:#e8f5ee,stroke:#1d8a4e,color:#1d2329
   classDef todo fill:#f8fafb,stroke:#8d97a1,color:#66707a,stroke-dasharray:4 3
-  class G,T,L,K,W done
+  class G,T,Q,L,K,W done
   class R,S data
   class H todo
 ```
@@ -161,7 +164,8 @@ the [use cases](docs/user/use-cases.rst).
 Working today: browsing, syntax colouring, the lexical cross-reference
 index for HDL and C/C++ (Elixir-style: declarations by pattern,
 references by name, always `heuristic` or `unresolved`), the Tcl sandbox
-with constraint and clock references, comparing versions, the Markdown viewer, coverage reports,
+with constraint and clock references, Platform Designer navigation
+(`.qsys`, `.ip`, `_hw.tcl` down to the HDL port), comparing versions, the Markdown viewer, coverage reports,
 review comments, findings tagged with Common Criteria components,
 reports in Markdown and print-ready HTML,
 a persistent SQLite store with automatic schema migrations,
@@ -172,7 +176,7 @@ Prime Lite 25.1) and on several public Quartus repositories.
 
 Not yet: semantic HDL frontends (elaboration, drivers vs. loads,
 `include` links; the SystemVerilog backend is an open decision,
-ADR-0003) and Platform Designer navigation (`.qsys`, `.ip`).
+ADR-0003).
 
 ## Try the demo
 

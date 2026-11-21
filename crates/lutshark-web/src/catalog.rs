@@ -330,6 +330,7 @@ pub fn index_commit(
     }
     outputs.push(leftover);
     link_constraints(&mut outputs);
+    crate::platform::link(&mut outputs);
     for out in outputs {
         store.put(out).map_err(|e| e.to_string())?;
     }

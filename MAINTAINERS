@@ -66,6 +66,7 @@ M:	Mateusz Okulanis <FPGArtktic@outlook.com>
 L:	https://github.com/FPGArtktic/lutshark-index/issues
 S:	Maintained
 F:	crates/lutshark-qsys/
+F:	crates/lutshark-web/src/platform.rs
 
 GIT REPOSITORY ACCESS
 M:	Mateusz Okulanis <FPGArtktic@outlook.com>

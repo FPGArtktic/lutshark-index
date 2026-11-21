@@ -227,8 +227,8 @@ skipped cannot contribute references.
    :width: 100%
 
    Coverage of a version. HDL files are ``partial`` while only the lexical
-   index covers them; ``.qsys`` files are ``skipped`` until the Platform
-   Designer frontend exists.
+   index covers them; ``.qsys`` files are ``indexed`` by the Platform
+   Designer frontend.
 
 From a comment to the evaluation report
 ---------------------------------------

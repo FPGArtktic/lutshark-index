@@ -1660,6 +1660,7 @@ dependencies = [
  "lutshark-hdl-vhdl",
  "lutshark-lexical",
  "lutshark-model",
+ "lutshark-qsys",
  "lutshark-store",
  "lutshark-tcl",
  "pulldown-cmark",
