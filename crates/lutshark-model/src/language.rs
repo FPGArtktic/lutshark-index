@@ -36,6 +36,10 @@ pub enum Language {
     Qsys,
     /// Platform Designer IP variation (`.ip`, XML).
     Ip,
+    /// C (`.c`, `.h`): HLS sources, Nios II/V and HPS software.
+    C,
+    /// C++ (`.cpp`, `.cc`, `.cxx`, `.hpp`, `.hh`, `.hxx`).
+    Cpp,
 }
 
 impl Language {
@@ -59,6 +63,10 @@ impl Language {
             "tcl" => Self::Tcl,
             "qsys" => Self::Qsys,
             "ip" => Self::Ip,
+            // A `.h` header may be C++ as well; the lexical index treats
+            // both alike.
+            "c" | "h" => Self::C,
+            "cpp" | "cc" | "cxx" | "c++" | "hpp" | "hh" | "hxx" | "h++" => Self::Cpp,
             _ => return None,
         })
     }
@@ -93,6 +101,10 @@ mod tests {
         assert_eq!(lang("scripts/build.tcl"), Some(Language::Tcl));
         assert_eq!(lang("soc.qsys"), Some(Language::Qsys));
         assert_eq!(lang("ip/pll.ip"), Some(Language::Ip));
+        assert_eq!(lang("sw/main.c"), Some(Language::C));
+        assert_eq!(lang("sw/system.h"), Some(Language::C));
+        assert_eq!(lang("hls/fir.cpp"), Some(Language::Cpp));
+        assert_eq!(lang("hls/fir.HPP"), Some(Language::Cpp));
         assert_eq!(lang("README"), None);
         assert_eq!(lang("doc.pdf"), None);
     }
@@ -103,5 +115,6 @@ mod tests {
         assert!(Language::HwTcl.is_tcl_based());
         assert!(!Language::Verilog.is_tcl_based());
         assert!(!Language::Qsys.is_tcl_based());
+        assert!(!Language::C.is_tcl_based());
     }
 }

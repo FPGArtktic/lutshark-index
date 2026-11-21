@@ -81,14 +81,16 @@ pub enum SymbolKind {
     Net,
     /// Variable or `reg`.
     Variable,
-    /// Parameter, localparam or generic.
+    /// Parameter, localparam or generic; C/C++ enumerator.
     Parameter,
     /// Instance of a module, entity or component.
     Instance,
-    /// Function or task.
+    /// Function or task; C/C++ function or method definition.
     Function,
-    /// Preprocessor macro (`` `define ``).
+    /// Preprocessor macro (`` `define ``, `#define`).
     Macro,
+    /// Type name: C/C++ `struct`, `union`, `enum`, `class` or `typedef`.
+    Type,
     /// Clock created by an SDC command.
     Clock,
     /// Platform Designer system.
