@@ -9,7 +9,17 @@ all-features = true
 
 [advisories]
 # Every advisory fails the check unless listed here with a justification.
-ignore = []
+ignore = [
+  # quick-xml 0.38.4, only through Typst's bibliography support
+  # (typst-library -> hayagriva 0.10.1 -> citationberg 0.7.0), which has no
+  # release with quick-xml >= 0.41 yet. Unreachable in lutshark: the report
+  # template uses no bibliography and the Typst world refuses every file,
+  # so no repository or user XML reaches that parser. Our own .qsys reader
+  # uses quick-xml 0.42, which is not affected. Approved by the owner on
+  # 2026-11-22; remove once Typst moves to a fixed citationberg (ADR-0012).
+  { id = "RUSTSEC-2026-0194", reason = "quick-xml 0.38 via typst bibliography support; unreachable, see ADR-0012" },
+  { id = "RUSTSEC-2026-0195", reason = "quick-xml 0.38 via typst bibliography support; unreachable, see ADR-0012" },
+]
 
 [licenses]
 # Only licences that are compatible with AGPL-3.0 AND usable in the

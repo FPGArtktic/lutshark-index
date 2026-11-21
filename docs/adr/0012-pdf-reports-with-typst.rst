@@ -58,6 +58,17 @@ page, serialises it as JSON and passes it to the template as
   (2026-11-22), in ``deny.toml`` and ``about.toml``: ``roman-numerals-rs``
   (0BSD OR CC0-1.0, public-domain-like) and ``ar_archive_writer``
   (Apache-2.0 WITH LLVM-exception, build time only).
+* **Advisories.** ``quick-xml`` 0.38.4 has two advisories
+  (RUSTSEC-2026-0194, quadratic time on the duplicate-attribute check;
+  RUSTSEC-2026-0195, unbounded namespace allocation). It comes only through
+  Typst's bibliography support (``typst-library`` -> ``hayagriva`` 0.10.1 ->
+  ``citationberg`` 0.7.0), which has no release with the fixed
+  ``quick-xml`` (0.41 or later) yet. The vulnerable code parses CSL
+  citation styles; the report template uses no bibliography and the Typst
+  world refuses every file, so no repository or user XML can reach it.
+  The owner approved ignoring both advisories in ``deny.toml``
+  (2026-11-22). **Remove the two entries** when Typst depends on a
+  ``citationberg`` with ``quick-xml`` 0.41 or later.
 * **Memory.** Typst memoises across compilations; the cache is evicted
   after every report, so a long-running server does not grow with each
   one.
