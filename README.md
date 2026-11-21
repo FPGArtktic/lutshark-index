@@ -152,6 +152,8 @@ the [use cases](docs/user/use-cases.rst).
 | ![Thread marked as a failed finding for ADV_ARC.1 and ADV_IMP.1](docs/_static/screenshots/finding-thread.png) | ![Form with verdicts and CC 3.1 R5 components](docs/_static/screenshots/finding-form.png) |
 | **Report for the evaluation (print to PDF)** | **Choosing what goes into a report** |
 | ![Printable report with verdict summary and components](docs/_static/screenshots/report-html.png) | ![Report selection form](docs/_static/screenshots/report-form.png) |
+| **Platform Designer system, instances and exports linked** | **An interface: `_hw.tcl` component, system export, Verilog top** |
+| ![top_sys.qsys with colouring, led_ctrl_0 marked](docs/_static/screenshots/qsys-source.png) | ![Identifier page of the leds interface](docs/_static/screenshots/qsys-ident.png) |
 | **C next to the HDL (neorv32 UART driver)** | **A C function and its callers** |
 | ![C source with syntax colouring](docs/_static/screenshots/c-source.png) | ![Identifier page of a C function](docs/_static/screenshots/c-ident.png) |
 | **Symbol search** | **Coverage of a version** |

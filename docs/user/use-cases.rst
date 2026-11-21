@@ -161,6 +161,60 @@ come from the lexical index (see :doc:`concepts`): they are ``heuristic``
 and do not yet tell drivers from loads, and ```include`` directives are not
 yet linked to the included file (search for its name instead).
 
+Through Platform Designer down to the HDL port
+----------------------------------------------
+
+Which component sits behind an exported signal of a Platform Designer
+system, and which HDL port does it end in? The ``nested_qsys`` fixture
+exports the conduit ``leds`` of the custom component ``led_ctrl`` from
+the system ``top_sys``.
+
+1. Open ``top_sys.qsys``. Instance names, component types, exported
+   interfaces and connection end points are links; the version panel,
+   comments and marks work as in any other file.
+
+   .. figure:: ../_static/screenshots/qsys-source.png
+      :alt: top_sys.qsys with syntax colouring; the export of
+            led_ctrl_0.leds and the instance led_ctrl_0 are marked
+      :width: 100%
+
+      Exports and instances of ``top_sys``, the uses of ``led_ctrl_0``
+      marked.
+
+2. Click ``leds``. It is declared twice: as the interface of the
+   ``led_ctrl`` component in its ``_hw.tcl`` and as the export of
+   ``top_sys``. The references lead to the ``add_interface_port`` line of
+   the ``_hw.tcl`` (``exact``), to the export in ``top_sys.qsys``
+   (``heuristic``: the component is found by name, Platform Designer's
+   search paths are not evaluated) and to ``.leds_export`` in the Verilog
+   top level that instantiates the generated system module
+   (``heuristic``: generated ports are named ``<export>_<signal>``).
+
+   .. figure:: ../_static/screenshots/qsys-ident.png
+      :alt: Identifier page of leds with two qsys_interface declarations
+            and references from the _hw.tcl, the Verilog top and the
+            system
+      :width: 100%
+
+      ``leds``: component interface and system export.
+
+3. Click ``coe_leds`` on the ``add_interface_port`` line: it is the port
+   of the component's top-level module ``led_ctrl``, linked ``resolved``
+   because that module lies next to the ``_hw.tcl``.
+
+   .. figure:: ../_static/screenshots/qsys-port.png
+      :alt: Identifier page of coe_leds: a Verilog port referenced from
+            led_ctrl_hw.tcl line 60 with a resolved link
+      :width: 100%
+
+      The HDL port behind the interface.
+
+Instances of a sub-system (``periph_sub``) link to that system, and in
+Quartus Pro projects instances link to the ``.ip`` file the system names
+(``resolved``). Quartus library IP such as ``clock_source`` is not in the
+repository; its instances stay ``unresolved`` with that reason, so the
+unresolved list shows which components were not reviewed with the code.
+
 What changed between two releases?
 ----------------------------------
 
