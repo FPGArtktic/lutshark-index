@@ -1120,3 +1120,71 @@ async fn comments_work_over_plain_http_without_fetch_metadata() {
     assert_eq!(send("null").await, StatusCode::FORBIDDEN);
     assert_eq!(send("http://evil.example").await, StatusCode::FORBIDDEN);
 }
+
+/// A frontend that notes whether the project was already listed while one
+/// of its commits was being indexed.
+struct Probe {
+    catalog: Arc<lutshark_web::catalog::Catalog>,
+    listed: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl lutshark_model::Frontend for Probe {
+    fn info(&self) -> lutshark_model::FrontendInfo {
+        lutshark_model::FrontendInfo {
+            name: "probe".into(),
+            version: "1".into(),
+        }
+    }
+
+    fn accepts(&self, _: &lutshark_model::RepoPath) -> bool {
+        true
+    }
+
+    fn index(
+        &self,
+        input: &lutshark_model::FrontendInput,
+    ) -> Result<lutshark_model::FrontendOutput, lutshark_model::FrontendError> {
+        self.listed.store(
+            self.catalog.project("demo").is_some(),
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        let mut out = lutshark_model::FrontendOutput::empty(self.info(), input.commit.clone());
+        for f in &input.files {
+            out.coverage.record(
+                f.path.clone(),
+                None,
+                lutshark_model::CoverageStatus::Skipped {
+                    reason: "probe".into(),
+                },
+            );
+        }
+        Ok(out)
+    }
+}
+
+/// After a restart every project answered "not found" until all of them
+/// were indexed, minutes for a large repository. Projects are now listed
+/// before their commits are indexed.
+#[test]
+fn projects_are_listed_while_their_commits_are_indexed() {
+    let root = repos("listed-early");
+    let config = Config {
+        repos: Some(ReposConfig {
+            root,
+            scan_interval_secs: 60,
+            max_file_bytes: 1 << 20,
+            max_versions: 50,
+        }),
+        ..Config::default()
+    };
+    let store: Arc<dyn IndexStore> = Arc::new(MemoryStore::new());
+    let mut state = AppState::new(&config, store).unwrap();
+    let listed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    state.frontends = Arc::new(vec![Arc::new(Probe {
+        catalog: state.catalog.clone(),
+        listed: listed.clone(),
+    })]);
+    let report = state.scan_repos(config.repos.as_ref().unwrap());
+    assert_eq!(report.indexed, 2);
+    assert!(listed.load(std::sync::atomic::Ordering::SeqCst));
+}

@@ -196,6 +196,15 @@ impl Catalog {
                 versions,
                 history,
             };
+            found.insert(project.name, Arc::new(info));
+        }
+        // Publish the projects before indexing: indexing a large repository
+        // takes minutes, and until now every project was "not found" after a
+        // restart. Versions not indexed yet say so on their pages.
+        if let Ok(mut p) = self.projects.write() {
+            p.clone_from(&found);
+        }
+        for info in found.values() {
             for v in info.versions.iter().take(config.max_versions) {
                 match index_commit(&info.repo, &v.commit, store, frontends) {
                     Ok(true) => {
@@ -208,10 +217,6 @@ impl Catalog {
                     }
                 }
             }
-            found.insert(project.name, Arc::new(info));
-        }
-        if let Ok(mut p) = self.projects.write() {
-            *p = found;
         }
         report.finished = Some(SystemTime::now());
         self.set_report(report.clone());
