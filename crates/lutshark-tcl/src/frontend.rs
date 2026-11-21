@@ -12,15 +12,24 @@
 //! linking them to declarations is left to a later pass, so the target is
 //! [`ReferenceTarget::Unresolved`] with that name.
 //!
+//! `_hw.tcl` files also declare the Platform Designer component they
+//! describe (`set_module_property NAME`) and its interfaces
+//! (`add_interface`); every `add_interface_port` refers to its interface in
+//! the same file (`exact`) and to the HDL port it maps (unresolved, linked
+//! later to a port of the module named by `set_fileset_property ...
+//! TOP_LEVEL`, see [`HW_TOP_LEVEL_DETAIL`] and [`HW_PORT_DETAIL`]).
+//!
 //! Coverage: `indexed` when the file evaluated without unknown commands or
 //! errors, `partial` with the unknown commands and errors otherwise, and
 //! `failed` when a limit stopped the evaluation.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use lutshark_model::{
     Confidence, CoverageStatus, Frontend, FrontendError, FrontendInfo, FrontendInput,
-    FrontendOutput, Language, Reference, ReferenceKind, ReferenceTarget, RepoPath,
+    FrontendOutput, Language, Provenance, Reference, ReferenceKind, ReferenceTarget, RepoPath,
+    Symbol, SymbolId, SymbolKind,
 };
 
 use crate::interp::list;
@@ -34,6 +43,15 @@ pub const NAME: &str = "tcl";
 
 /// Detail of the reference a QSF emits for its `TOP_LEVEL_ENTITY`.
 pub const TOP_LEVEL_DETAIL: &str = "top-level entity";
+
+/// Start of the detail of the reference a `_hw.tcl` emits for the
+/// top-level HDL module of a fileset (`set_fileset_property <fileset>
+/// TOP_LEVEL <module>`); the target is the module name, unresolved.
+pub const HW_TOP_LEVEL_DETAIL: &str = "component top-level module";
+
+/// Start of the detail of the reference from `add_interface_port` to the
+/// HDL port it maps; the target is the port name, unresolved.
+pub const HW_PORT_DETAIL: &str = "HDL port";
 
 /// Options of collection queries that take no value.
 const FLAG_OPTIONS: &[&str] = &[
@@ -239,6 +257,150 @@ pub fn objects(record: &CommandRecord) -> Vec<(String, String)> {
     out
 }
 
+fn record_id(tag: &str, rec: &CommandRecord, name: &str) -> Result<SymbolId, FrontendError> {
+    let loc = &rec.location;
+    SymbolId::new(format!(
+        "tcl:{tag}:{}:{}:{}:{name}",
+        loc.path,
+        loc.start.line(),
+        loc.start.column()
+    ))
+    .map_err(|e| FrontendError::Backend(e.to_string()))
+}
+
+fn reference(
+    kind: ReferenceKind,
+    rec: &CommandRecord,
+    target: Result<SymbolId, String>,
+    detail: String,
+    prov: &Provenance,
+) -> Reference {
+    let (target, confidence) = match target {
+        Ok(id) => (ReferenceTarget::Symbol { id }, Confidence::Exact),
+        Err(name) => (ReferenceTarget::Unresolved { name }, Confidence::Unresolved),
+    };
+    Reference {
+        kind,
+        location: rec.location.clone(),
+        target,
+        confidence,
+        detail: Some(detail),
+        provenance: prov.clone(),
+    }
+}
+
+/// The component a `_hw.tcl` file describes: symbols for the component and
+/// its interfaces, references from interface ports to their interface and
+/// to the HDL port, and the fileset top-level modules.
+fn hw_component(
+    lang: Language,
+    eval: &Evaluation,
+    prov: &Provenance,
+    out: &mut FrontendOutput,
+) -> Result<(), FrontendError> {
+    let is = |r: &CommandRecord, cmd: &str| r.command == cmd;
+    // The last NAME wins, as in Platform Designer.
+    let component = eval
+        .records
+        .iter()
+        .filter(|r| is(r, "set_module_property"))
+        .filter(|r| {
+            r.args
+                .first()
+                .is_some_and(|a| a.eq_ignore_ascii_case("NAME"))
+        })
+        .filter_map(|r| r.args.get(1).map(|n| (r, n)))
+        .next_back();
+    let component = match component {
+        Some((rec, name)) => {
+            let id = record_id("qsys-component", rec, name)?;
+            out.symbols.push(Symbol {
+                id: id.clone(),
+                name: name.clone(),
+                kind: SymbolKind::QsysComponent,
+                language: lang,
+                location: rec.location.clone(),
+                parent: None,
+                provenance: prov.clone(),
+            });
+            Some(id)
+        }
+        None => None,
+    };
+    let mut interfaces: BTreeMap<&str, Vec<SymbolId>> = BTreeMap::new();
+    for rec in eval.records.iter().filter(|r| is(r, "add_interface")) {
+        let Some(name) = rec.args.first() else {
+            continue;
+        };
+        let id = record_id("qsys-interface", rec, name)?;
+        if out.symbols.iter().any(|s| s.id == id) {
+            // The same call twice in a loop: one declaration.
+            continue;
+        }
+        out.symbols.push(Symbol {
+            id: id.clone(),
+            name: name.clone(),
+            kind: SymbolKind::QsysInterface,
+            language: lang,
+            location: rec.location.clone(),
+            parent: component.clone(),
+            provenance: prov.clone(),
+        });
+        interfaces.entry(name).or_default().push(id);
+    }
+    for rec in &eval.records {
+        let command = render(rec);
+        if is(rec, "add_interface_port")
+            && let [iface, port, rest @ ..] = rec.args.as_slice()
+        {
+            let iface_ref = match interfaces.get(iface.as_str()).map(Vec::as_slice) {
+                Some([one]) => Ok(one.clone()),
+                Some(many) => Err(format!("{} interfaces named {iface}", many.len())),
+                None => Err(format!("no add_interface {iface} in this file")),
+            };
+            out.references.push(match iface_ref {
+                Ok(id) => reference(ReferenceKind::Use, rec, Ok(id), command.clone(), prov),
+                Err(why) => reference(
+                    ReferenceKind::Use,
+                    rec,
+                    Err(iface.clone()),
+                    format!("{command} \u{2014} {why}"),
+                    prov,
+                ),
+            });
+            let mut what = format!("{HW_PORT_DETAIL} of interface {iface}");
+            match rest {
+                [role, dir, ..] => {
+                    let _ = write!(what, " (role {role}, {dir})");
+                }
+                [role] => {
+                    let _ = write!(what, " (role {role})");
+                }
+                [] => {}
+            }
+            out.references.push(reference(
+                ReferenceKind::PortConnection,
+                rec,
+                Err(port.clone()),
+                format!("{what}: {command}"),
+                prov,
+            ));
+        } else if is(rec, "set_fileset_property")
+            && let [fileset, property, module, ..] = rec.args.as_slice()
+            && property.eq_ignore_ascii_case("TOP_LEVEL")
+        {
+            out.references.push(reference(
+                ReferenceKind::Use,
+                rec,
+                Err(module.clone()),
+                format!("{HW_TOP_LEVEL_DETAIL} of fileset {fileset}: {command}"),
+                prov,
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The Tcl frontend.
 #[derive(Debug, Clone, Default)]
 pub struct TclFrontend {
@@ -366,6 +528,12 @@ impl Frontend for TclFrontend {
                     parent: None,
                     provenance: prov.clone(),
                 });
+            }
+        }
+
+        for (_, lang, eval) in &evaluated {
+            if *lang == Language::HwTcl {
+                hw_component(*lang, eval, &prov, &mut out)?;
             }
         }
 

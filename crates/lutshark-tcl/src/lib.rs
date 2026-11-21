@@ -32,8 +32,8 @@ mod policy;
 
 pub use commands::{CORE_SAFE_COMMANDS, Dialect, SUBSTITUTE_COMMANDS, SubstituteCommand};
 pub use frontend::{
-    TOP_LEVEL_DETAIL, TclFrontend, base_name, clock_declared, clock_refs, dialect, evaluate_file,
-    objects, render,
+    HW_PORT_DETAIL, HW_TOP_LEVEL_DETAIL, TOP_LEVEL_DETAIL, TclFrontend, base_name, clock_declared,
+    clock_refs, dialect, evaluate_file, objects, render,
 };
 pub use policy::{MAX_MEMORY_LIMIT_BYTES, MAX_TIME_LIMIT, PolicyViolation, SandboxPolicy};
 
