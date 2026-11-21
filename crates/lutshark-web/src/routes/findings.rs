@@ -37,7 +37,7 @@ pub(super) fn finding_url(thread: ThreadId, back: &str) -> String {
     format!("/review/{thread}/finding?back={}", url_encode(back))
 }
 
-fn verdict_class(v: Verdict) -> &'static str {
+pub(super) fn verdict_class(v: Verdict) -> &'static str {
     match v {
         Verdict::Pass => "pass",
         Verdict::Fail => "fail",
@@ -418,7 +418,7 @@ fn decode(s: &str) -> String {
 
 /// The fields of a form body, repeated names kept (the `Form` extractor
 /// cannot read the repeated checkbox `c`).
-fn form_fields(body: &str) -> Vec<(String, String)> {
+pub(super) fn form_fields(body: &str) -> Vec<(String, String)> {
     body.split('&')
         .filter(|kv| !kv.is_empty())
         .map(|kv| {

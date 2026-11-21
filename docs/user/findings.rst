@@ -62,11 +62,11 @@ earlier classifications.
      f1 [label="Classified\ninconclusive\nADV_ARC.1"];
      f2 [label="Re-classified\nfail\nADV_ARC.1, ADV_IMP.1", fillcolor="#fbe9eb", color="#c62f3b"];
      list [label="Findings tab\nand API", fillcolor="#e8f5ee", color="#1d8a4e"];
-     rep [label="Report\n(planned)", style="rounded,dashed,filled", fillcolor="#f8fafb", color="#8d97a1", fontcolor="#66707a"];
+     rep [label="Report\nMarkdown / PDF", fillcolor="#e8f5ee", color="#1d8a4e"];
      t -> f1 [label="classify"];
      f1 -> f2 [label="classify"];
      f2 -> list [label="current finding"];
-     list -> rep [style=dashed];
+     list -> rep;
    }
 
 The findings of a project
@@ -84,7 +84,8 @@ findings tagged with it; that is the evidence for one assurance component.
 
    The findings of a project, filtered by component.
 
-The API ``/api/v1/comments`` returns the current ``finding`` of every
+**Report** on the comment list turns the findings into a document
+(:doc:`reports`). The API ``/api/v1/comments`` returns the current ``finding`` of every
 thread and all ``classify`` events (see :doc:`api`).
 
 Catalogues

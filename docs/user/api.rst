@@ -80,6 +80,11 @@ gives ``403`` with ``{"error": "missing permission <name>"}``.
    "classified": {"at", "actor"}}``; every classification is also an
    event of action ``classify``. See :doc:`comments` and :doc:`findings`.
 
+``GET /p/<project>/report?...&format=md``
+   Permission ``view_comments``. A report as Markdown
+   (``text/markdown``, downloaded as a file); ``format=html`` is the
+   printable page. Parameters in :doc:`reports`.
+
 ``GET /api/v1/criteria``
    Permission ``view_comments``. The loaded criteria catalogues:
    ``{"catalogues": [{"key", "name", "version", "source", "note",

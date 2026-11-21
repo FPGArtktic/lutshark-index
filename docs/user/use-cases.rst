@@ -40,8 +40,8 @@ Who does what
        manage  [label="Manage the index"];
        comment [label="Comment on lines,\nreply, resolve"];
        finding [label="Tag findings with\nCC components, verdict"];
+       report  [label="Export report\nMarkdown / PDF"];
        node [style="rounded,dashed", fillcolor="#f8fafb", color="#8d97a1", fontcolor="#66707a"];
-       report  [label="Export report\nMarkdown/PDF (planned)"];
      }
 
      subgraph cluster_host {
@@ -235,22 +235,20 @@ From a comment to the evaluation report
 
 The team discusses the code in review comments (:doc:`comments`) and
 marks threads as findings with Common Criteria components and a verdict
-(:doc:`findings`); reports are planned and described here so that their
-place in the audit is clear.
+(:doc:`findings`), then exports them as a report (:doc:`reports`).
 
 .. graphviz::
    :caption: Review data. Nothing is ever deleted; every change is
-             attributed and timestamped. Dashed steps are planned.
-   :alt: Flow from a source line to a comment thread, a planned finding
-         tagged with a Common Criteria component and a planned report.
+             attributed and timestamped.
+   :alt: Flow from a source line to a comment thread, a finding tagged
+         with a Common Criteria component and a report.
 
    digraph planned {
      rankdir=LR;
      l [label="Line range\nat a commit"];
      t [label="Comment thread\nreplies, resolve", fillcolor="#e5f0fb", color="#1a73c8"];
      f [label="Finding\nCC component + verdict", fillcolor="#e5f0fb", color="#1a73c8"];
-     node [style="rounded,dashed,filled", fillcolor="#f8fafb", color="#8d97a1", fontcolor="#66707a"];
-     r [label="Report\nMarkdown / PDF\n(planned)"];
+     r [label="Report\nMarkdown / PDF", fillcolor="#e5f0fb", color="#1a73c8"];
      l -> t -> f -> r;
    }
 
@@ -258,5 +256,5 @@ Comments are anchored to the project, commit, path, line range and the
 text of those lines; on other versions they are shown where the text is
 unchanged and listed as *outdated* otherwise. Findings carry Common
 Criteria components from a catalogue (CC 3.1 R5, CC:2022, or one added by
-an administrator) and a verdict. Reports will state the tool version, the commits
+an administrator) and a verdict. Reports state the tool version, the commits
 and the confidence of every cross-reference they cite.

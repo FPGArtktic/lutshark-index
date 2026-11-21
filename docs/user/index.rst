@@ -12,4 +12,5 @@ User guide
    web-ui
    comments
    findings
+   reports
    api

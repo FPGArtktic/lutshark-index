@@ -671,9 +671,11 @@ pub(super) async fn project_comments(
         &format!("Comments \u{b7} {project}"),
         &c,
         &format!(
-            "<div class=\"toolbar\"><h1 class=\"crumbs\"><a href=\"{}\">{}</a> / comments</h1></div>{tabs}<div class=\"comments\">{body}</div>",
+            "<div class=\"toolbar\"><h1 class=\"crumbs\"><a href=\"{}\">{}</a> / comments</h1>\
+             <a class=\"btn ghost\" href=\"{}\">Report</a></div>{tabs}<div class=\"comments\">{body}</div>",
             escape(&super::browse::version_url(&info.name, lutshark_git::LATEST)),
-            escape(&info.name)
+            escape(&info.name),
+            escape(&format!("/p/{}/report", url_encode(&info.name)))
         ),
     ))
     .into_response()

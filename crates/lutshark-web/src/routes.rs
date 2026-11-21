@@ -29,6 +29,7 @@ mod comments;
 mod diff;
 mod findings;
 mod raw;
+mod report;
 
 pub(crate) use raw::has_image_extension;
 
@@ -54,6 +55,7 @@ pub(crate) fn router(state: AppState) -> Router {
         )
         .route("/p/{project}/comments", get(comments::project_comments))
         .route("/p/{project}/comment", post(comments::open_thread))
+        .route("/p/{project}/report", get(report::report))
         .route("/review/{thread}/reply", post(comments::reply))
         .route("/review/{thread}/resolve", post(comments::resolve))
         .route("/review/{thread}/reopen", post(comments::reopen))

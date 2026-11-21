@@ -992,3 +992,88 @@ async fn viewers_cannot_classify_or_read_catalogues() {
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn reports_quote_the_code_and_state_where_it_comes_from() {
+    let (app, _) = app("report", Role::Auditor);
+    let (_, _, draft) = get(&app, "/p/demo/v1.0/source/top.sdc?comment=1").await;
+    let commit = hidden(&draft, "commit");
+    for (path, body) in [
+        ("top.sdc", "Clock is <b>constrained</b> | ok"),
+        ("rtl/top.v", "Port list changes in later versions."),
+    ] {
+        let (status, _, _) = post(
+            &app,
+            "/p/demo/comment",
+            &[
+                ("commit", &commit),
+                ("path", path),
+                ("start", "1"),
+                ("end", "1"),
+                ("body", body),
+            ],
+            "same-origin",
+        )
+        .await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+    }
+    let (status, _, _) = post(
+        &app,
+        "/review/1/finding",
+        &[("verdict", "pass"), ("c", "cc-3.1r5|ADV_ARC.1")],
+        "same-origin",
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+
+    // The selection form: findings by default.
+    let (status, _, form) = get(&app, "/p/demo/report").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(form.contains("value=\"1\" checked> <b>T1</b>"), "{form}");
+    assert!(!form.contains("<b>T2</b>"));
+
+    let (status, headers, md) = get(&app, "/p/demo/report?scope=all&format=md").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers[header::CONTENT_TYPE],
+        "text/markdown; charset=utf-8"
+    );
+    assert!(
+        headers[header::CONTENT_DISPOSITION]
+            .to_str()
+            .unwrap()
+            .starts_with("attachment; filename=\"lutshark-report-demo-")
+    );
+    assert!(md.starts_with("# Evaluation report: demo"), "{md}");
+    assert!(md.contains("build commit"));
+    assert!(md.contains("This report cites no cross-references."));
+    assert!(md.contains(&format!("at commit {commit}")));
+    assert!(md.contains("    1 | create_clock -period 20 [get_ports clk]"));
+    assert!(
+        md.contains("Clock is &lt;b&gt;constrained&lt;/b&gt; \\| ok"),
+        "{md}"
+    );
+    assert!(md.contains("| ADV\\_ARC.1 | Security architecture description |"));
+    // Items are ordered by file: rtl/top.v (T2) before top.sdc (T1).
+    // top.sdc is the same in latest, rtl/top.v is not.
+    let t2 = md.find("## T2: rtl/top.v").unwrap();
+    let t1 = md.find("## T1: top.sdc").unwrap();
+    assert!(t2 < t1);
+    assert!(md[t2..t1].contains("changed or gone in"));
+    assert!(md[t1..].contains("unchanged at the same lines in"));
+
+    let (_, _, html) = get(&app, "/p/demo/report?scope=all&sel=1&t=2&format=html").await;
+    assert!(html.contains("Evaluation report: demo"));
+    assert!(
+        html.contains("id=\"R2\"") && !html.contains("id=\"R1\""),
+        "{html}"
+    );
+    assert!(
+        html.contains("Source code</a> of this version"),
+        "AGPL footer"
+    );
+
+    let (viewer, _) = crate::app("report-viewer", Role::Viewer);
+    let (status, _, _) = get(&viewer, "/p/demo/report?format=md").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
