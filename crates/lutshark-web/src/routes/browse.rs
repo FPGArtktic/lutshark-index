@@ -819,9 +819,13 @@ fn render(
         String::new()
     };
     let comments = if principal.can(Permission::ViewComments) {
+        // The report sits next to the comments it is made from, not only
+        // inside the comment list.
         format!(
-            "<a class=\"btn ghost\" href=\"{}\">Security Evaluation Comments</a>",
-            escape(&super::comments::list_url(&info.name))
+            "<a class=\"btn ghost\" href=\"{}\">Security Evaluation Comments</a>\
+             <a class=\"btn ghost\" href=\"/p/{}/report\">Report</a>",
+            escape(&super::comments::list_url(&info.name)),
+            escape(&url_encode(&info.name))
         )
     } else {
         String::new()

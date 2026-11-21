@@ -15,8 +15,9 @@ Reports need the permission ``view_comments`` (roles ``auditor`` and
 Making a report
 ---------------
 
-1. Open **Security Evaluation Comments** of a project and click **Report** (or go to
-   ``/p/<project>/report``).
+1. Click **Report** in the toolbar of any page of the project, next to
+   **Security Evaluation Comments** (the comment list has the same button;
+   or go to ``/p/<project>/report``).
 2. Choose the contents: **findings** (default), **open threads** or **all
    threads**; optionally a verdict, a component, and whether to include the
    edit history of comments. **Apply filters** updates the list.
