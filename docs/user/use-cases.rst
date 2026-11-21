@@ -271,18 +271,20 @@ Is the index complete?
 ----------------------
 
 Before relying on an empty result ("nothing constrains this port"), check
-the coverage of the version: every file is listed as ``indexed``,
-``partial``, ``skipped`` or ``failed`` with a reason. A file that was
-skipped cannot contribute references.
+the coverage of the version: every file is listed with its reason, real
+gaps first. *Failed* and *incomplete* files (for example constraint files
+with commands the sandbox did not execute) are where the index may miss
+something; *lexical only* files are covered as designed, with heuristic
+links. A file that was skipped cannot contribute references.
 
 .. figure:: ../_static/screenshots/coverage-report.png
    :alt: Coverage report of demo-blinky with counts per status and a reason
          for each file
    :width: 100%
 
-   Coverage of a version. HDL files are ``partial`` while only the lexical
-   index covers them; ``.qsys`` files are ``indexed`` by the Platform
-   Designer frontend.
+   Coverage of a version. HDL files are *lexical only* while only the
+   lexical index covers them; ``.qsys`` files are ``indexed`` by the
+   Platform Designer frontend.
 
 From a comment to the evaluation report
 ---------------------------------------

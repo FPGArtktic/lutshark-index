@@ -964,3 +964,16 @@ details.card.cat table.grid td:first-child { font-family: var(--mono); white-spa
 }
 .report p.rsum { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
 .report p.rsum b { margin-right: 8px; }
+
+/* Coverage groups: real gaps stand out, by-design limits stay quiet. */
+.badge.incomplete { color: var(--warn); border-color: currentColor; }
+.badge.lexical { color: var(--muted); border-style: dashed; }
+a.badge { text-decoration: none; }
+a.stat { color: inherit; text-decoration: none; display: block; }
+a.stat:hover { border-color: var(--accent); }
+.stat.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.stat small { display: block; color: var(--muted); font-size: .75rem; margin-top: 2px; }
+.stat.incomplete b { color: var(--warn); }
+.stat.lexical b { color: var(--muted); }
+p.legend { color: var(--muted); font-size: .88rem; max-width: 70rem; }
+p.filters a.on { font-weight: 600; }

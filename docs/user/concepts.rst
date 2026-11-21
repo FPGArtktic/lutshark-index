@@ -88,6 +88,20 @@ Every indexing run produces a coverage report with one entry per input file:
 
 A file that is missing from the coverage report is a bug.
 
+The coverage page splits ``partial`` in two, because they mean different
+things to an evaluator:
+
+*lexical only*
+   The lexical index reports every HDL, C/C++ and generic Tcl file as
+   ``partial`` by design: declarations by pattern, references by name,
+   every link heuristic. Expected, and explained once above the table.
+*incomplete*
+   Any other ``partial`` file: something in it was not understood, for
+   example SDC commands the Tcl sandbox did not execute. These are the real
+   gaps of the index and are listed first, after ``failed`` files.
+
+The JSON API keeps the four statuses above.
+
 Provenance and commits
 ----------------------
 

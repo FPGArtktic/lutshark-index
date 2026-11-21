@@ -26,6 +26,7 @@ const DEFAULT_LIMIT: usize = 50;
 
 mod browse;
 mod comments;
+mod coverage;
 mod diff;
 mod findings;
 mod raw;
@@ -396,6 +397,8 @@ async fn symbols(
 struct CoverageParams {
     commit: Option<String>,
     project: Option<String>,
+    /// Only the files of one group of the coverage page (HTML only).
+    show: Option<String>,
 }
 
 /// Coverage summary of one project's `latest` version.
@@ -695,41 +698,62 @@ fn render_results(state: &AppState, params: &SearchParams) -> String {
 }
 
 /// The coverage page without a commit: one row per project.
-fn coverage_overview_html(rows: &[ProjectCoverage]) -> String {
-    let mut total = lutshark_model::CoverageSummary::default();
-    for r in rows.iter().filter_map(|r| r.summary.as_ref()) {
-        total.indexed += r.indexed;
-        total.partial += r.partial;
-        total.skipped += r.skipped;
-        total.failed += r.failed;
+fn coverage_overview_html(state: &AppState, rows: &[ProjectCoverage]) -> String {
+    use coverage::{Counts, Group};
+    let counts: Vec<Option<Counts>> = rows
+        .iter()
+        .map(|r| {
+            state
+                .store
+                .coverage(&r.commit)
+                .ok()
+                .map(|rep| Counts::of(&rep))
+        })
+        .collect();
+    let mut total = Counts::default();
+    for c in counts.iter().flatten() {
+        total.add(*c);
     }
-    let mut body = format!(
-        "<p class=\"subtitle\">Latest version of every project; open a project for every file and its reason</p>\
-         <div class=\"stats\">\
-         <div class=\"card stat indexed\"><b>{}</b><span>indexed</span></div>\
-         <div class=\"card stat partial\"><b>{}</b><span>partial</span></div>\
-         <div class=\"card stat skipped\"><b>{}</b><span>skipped</span></div>\
-         <div class=\"card stat failed\"><b>{}</b><span>failed</span></div></div>\
-         <div class=\"card\"><table class=\"grid\"><thead><tr><th>Project</th><th>Version</th>\
-         <th>Indexed</th><th>Partial</th><th>Skipped</th><th>Failed</th></tr></thead><tbody>",
-        total.indexed, total.partial, total.skipped, total.failed
+    let mut body = String::from(
+        "<p class=\"subtitle\">Latest version of every project; open a project for every file \
+         and its reason</p>",
     );
-    for r in rows {
+    body.push_str(&coverage::tiles(total, &|_| "#projects".to_owned(), None));
+    body.push_str(
+        "<div class=\"card\" id=\"projects\"><table class=\"grid\"><thead><tr><th>Project</th><th>Version</th>",
+    );
+    for g in Group::ALL {
+        let _ = write!(body, "<th>{}</th>", g.label());
+    }
+    body.push_str("</tr></thead><tbody>");
+    for (r, c) in rows.iter().zip(&counts) {
         let href = format!(
             "/coverage?project={}&commit={}",
             url_encode(&r.project),
             r.commit.as_str()
         );
-        let counts = match &r.summary {
-            Some(c) => format!(
-                "<td>{}</td><td>{}</td><td>{}</td><td>{}</td>",
-                c.indexed, c.partial, c.skipped, c.failed
-            ),
-            None => "<td colspan=\"4\">not indexed yet</td>".to_owned(),
+        let cells = match c {
+            Some(c) => Group::ALL
+                .iter()
+                .map(|g| {
+                    let n = c.get(*g);
+                    if n > 0 && matches!(g, Group::Failed | Group::Incomplete) {
+                        format!(
+                            "<td><a class=\"badge {}\" href=\"{}&amp;show={}\">{n}</a></td>",
+                            g.key(),
+                            escape(&href),
+                            g.key()
+                        )
+                    } else {
+                        format!("<td>{n}</td>")
+                    }
+                })
+                .collect::<String>(),
+            None => format!("<td colspan=\"{}\">not indexed yet</td>", Group::ALL.len()),
         };
         let _ = write!(
             body,
-            "<tr><td><a href=\"{}\">{}</a></td><td><code>{}</code></td>{counts}</tr>",
+            "<tr><td><a href=\"{}\">{}</a></td><td><code>{}</code></td>{cells}</tr>",
             escape(&href),
             escape(&r.project),
             escape(r.version.as_deref().unwrap_or(r.commit.as_str())),
@@ -755,7 +779,7 @@ async fn coverage_page(
         && params.project.is_none()
         && let Some(rows) = coverage_overview(&state)
     {
-        body.push_str(&coverage_overview_html(&rows));
+        body.push_str(&coverage_overview_html(&state, &rows));
         return Html(page("Coverage", &c, &body)).into_response();
     }
     let target = targets(&state, params.project.as_deref(), params.commit.as_deref())
@@ -774,50 +798,12 @@ async fn coverage_page(
         body.push_str(&empty_state(icon::COVERAGE, "Coverage is not available."));
         return Html(page("Coverage", &c, &body)).into_response();
     };
-    let sum = report.summary();
-    let _ = write!(
-        body,
-        "<p class=\"subtitle\">{}Commit <code>{}</code>: what happened to every file</p>\
-         <div class=\"stats\">\
-         <div class=\"card stat indexed\"><b>{}</b><span>indexed</span></div>\
-         <div class=\"card stat partial\"><b>{}</b><span>partial</span></div>\
-         <div class=\"card stat skipped\"><b>{}</b><span>skipped</span></div>\
-         <div class=\"card stat failed\"><b>{}</b><span>failed</span></div></div>",
-        project.map_or_else(String::new, |p| format!(
-            "<a href=\"{}\">{}</a> \u{b7} ",
-            escape(&browse::version_url(&p, commit.as_str())),
-            escape(&p)
-        )),
-        escape(commit.as_str()),
-        sum.indexed,
-        sum.partial,
-        sum.skipped,
-        sum.failed
-    );
-    body.push_str(
-        "<div class=\"card\"><table class=\"grid\"><thead><tr><th>File</th><th>Language</th>\
-         <th>Status</th><th>Reason</th></tr></thead><tbody>",
-    );
-    for e in &report.entries {
-        let status = enum_name(&e.status);
-        let status = if status.is_empty() {
-            serde_json::to_value(&e.status)
-                .ok()
-                .and_then(|v| v.get("status").and_then(|s| s.as_str().map(str::to_owned)))
-                .unwrap_or_default()
-        } else {
-            status
-        };
-        let _ = write!(
-            body,
-            "<tr><td><code>{}</code></td><td>{}</td><td><span class=\"badge {cls}\">{cls}</span></td><td>{}</td></tr>",
-            escape(e.path.as_str()),
-            escape(&e.language.map(|l| enum_name(&l)).unwrap_or_default()),
-            escape(e.status.reason().unwrap_or("")),
-            cls = escape(&status),
-        );
-    }
-    body.push_str("</tbody></table></div>");
+    body.push_str(&coverage::project_html(
+        project.as_deref(),
+        &commit,
+        &report,
+        params.show.as_deref(),
+    ));
     Html(page("Coverage", &c, &body)).into_response()
 }
 

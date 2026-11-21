@@ -354,8 +354,10 @@ The *Coverage* page in the sidebar (``auditor`` and ``admin``) lists the
 ``latest`` version of every project with the number of files per status;
 a project opens its full report. In a project, *Coverage of this version*
 opens the report of the version you are looking at: every file of that
-commit, ``indexed``, ``partial``, ``skipped`` or ``failed``, with the
-reason.
+commit with its reason, most urgent first: *failed*, *incomplete* (parts not
+understood), *skipped*, *lexical only* (by design, see
+:doc:`concepts`) and *indexed*. Each count tile filters the list to its
+group; every file links to the file at that commit.
 
 .. figure:: ../_static/screenshots/coverage.png
    :alt: Coverage overview with totals and one row per project
