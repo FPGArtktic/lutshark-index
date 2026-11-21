@@ -72,8 +72,7 @@ next one. lutshark-index is designed to produce that evidence:
   files.
 - **Reports for the evaluation technical report**: selected findings and
   threads with quoted code, full commit ids, verdicts per component and
-  the discussion, as a print-ready page (PDF from the browser) or
-  Markdown.
+  the discussion, as a PDF download, a print-ready page or Markdown.
 
 ## What it does
 
@@ -90,7 +89,7 @@ next one. lutshark-index is designed to produce that evidence:
 | **Coverage** | Per version, every file is `indexed`, `partial`, `skipped` or `failed`, with the reason. |
 | **Review comments** | Threads on a line or line range at a commit, like comments in Word: replies, resolve/reopen, edit history, soft delete; nothing is ever removed. Shown on other versions only where the lines are unchanged, otherwise listed as *outdated*, never moved. Auditors and admins only. |
 | **Findings (Common Criteria)** | **Mark as Common Criteria finding** on a thread: verdict pass/fail/inconclusive/n/a and CC components from built-in CC 3.1 R5 and CC:2022 catalogues or your own catalogue files. **CC findings** tab with counts per verdict and a filter per component; every classification is kept in the history. |
-| **Reports** | Findings and threads of a project as a print-ready page (Save as PDF in the browser) or Markdown: tool version and commit, full commit id of every quoted range, whether the lines are unchanged in the latest version, verdicts per CC component. |
+| **Reports** | Findings and threads of a project as a PDF typeset by lutshark (Typst, in process), a print-ready page or Markdown: tool version and commit, full commit id of every quoted range, whether the lines are unchanged in the latest version, verdicts per CC component. |
 | **Secure by default** | No JavaScript, strict CSP; Argon2id passwords, login throttling, roles; HTTPS with TLS 1.3 and post-quantum key exchange (X25519MLKEM768); distroless non-root container with a read-only root file system and no network needs. |
 
 ### How an audit question is answered
@@ -150,7 +149,7 @@ the [use cases](docs/user/use-cases.rst).
 | ![Thread with replies below the commented line](docs/_static/screenshots/comments-file.png) | ![Comment list with open and resolved threads](docs/_static/screenshots/comments-list.png) |
 | **A finding: verdict and CC components** | **Classifying a thread** |
 | ![Thread marked as a failed finding for ADV_ARC.1 and ADV_IMP.1](docs/_static/screenshots/finding-thread.png) | ![Form with verdicts and CC 3.1 R5 components](docs/_static/screenshots/finding-form.png) |
-| **Report for the evaluation (print to PDF)** | **Choosing what goes into a report** |
+| **Report for the evaluation (print page)** | **Choosing what goes into a report** |
 | ![Printable report with verdict summary and components](docs/_static/screenshots/report-html.png) | ![Report selection form](docs/_static/screenshots/report-form.png) |
 | **Platform Designer system, instances and exports linked** | **An interface: `_hw.tcl` component, system export, Verilog top** |
 | ![top_sys.qsys with colouring, led_ctrl_0 marked](docs/_static/screenshots/qsys-source.png) | ![Identifier page of the leds interface](docs/_static/screenshots/qsys-ident.png) |
@@ -169,7 +168,7 @@ references by name, always `heuristic` or `unresolved`), the Tcl sandbox
 with constraint and clock references, Platform Designer navigation
 (`.qsys`, `.ip`, `_hw.tcl` down to the HDL port), comparing versions, the Markdown viewer, coverage reports,
 review comments, findings tagged with Common Criteria components,
-reports in Markdown and print-ready HTML,
+reports as PDF, Markdown and print-ready HTML,
 a persistent SQLite store with automatic schema migrations,
 authentication, HTTPS and the container image. It is tested on the
 bundled Quartus fixtures (`tests/fixtures/quartus/`: plain Verilog,

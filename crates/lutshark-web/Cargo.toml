@@ -25,6 +25,7 @@ lutshark-hdl-vhdl.workspace = true
 lutshark-lexical.workspace = true
 lutshark-tcl.workspace = true
 lutshark-qsys.workspace = true
+lutshark-pdf.workspace = true
 lutshark-model.workspace = true
 lutshark-store.workspace = true
 axum.workspace = true

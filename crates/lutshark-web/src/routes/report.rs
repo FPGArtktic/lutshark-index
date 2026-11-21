@@ -6,8 +6,9 @@
 //!
 //! `/p/{project}/report` shows the selection (findings, open or all
 //! threads; verdict; component; individual threads). The same selection is
-//! rendered as a print-ready page (`format=html`: the browser's "Save as
-//! PDF" makes the PDF, ADR-0010) or downloaded as Markdown (`format=md`).
+//! rendered as a print-ready page (`format=html`), downloaded as a PDF
+//! typeset in process with Typst (`format=pdf`, ADR-0012) or as Markdown
+//! (`format=md`).
 //!
 //! # Invariants
 //!
@@ -17,8 +18,9 @@
 //! * Code is quoted verbatim from the commit the thread was written on;
 //!   whether the lines are unchanged in the latest version is checked
 //!   against the repository, not guessed.
-//! * User text is escaped for the output format (HTML or Markdown), so a
-//!   comment cannot inject markup into the report.
+//! * User text is escaped for the output format (HTML or Markdown), or
+//!   passed to Typst as data, never as markup (PDF), so a comment cannot
+//!   inject markup into the report.
 //! * A report is never made from an empty manual choice: the form says
 //!   so instead of producing an empty document.
 
@@ -32,7 +34,7 @@ use axum::response::{Html, IntoResponse, Response};
 use lutshark_auth::{Permission, Principal};
 use lutshark_git::Version;
 use lutshark_model::{CommitId, RepoPath};
-use lutshark_store::review::{ComponentRef, Finding, Thread, Verdict};
+use lutshark_store::review::{Comment, ComponentRef, Finding, Thread, Verdict};
 
 use super::browse::not_found;
 use super::comments::{datetime, list_url, text_lines, who};
@@ -516,6 +518,201 @@ fn markdown_item(it: &Item<'_>, history: bool) -> String {
     s
 }
 
+// ----- PDF ---------------------------------------------------------------------
+
+/// The Typst template of the PDF report; it reads [`pdf_data`].
+const PDF_TEMPLATE: &str = include_str!("report.typ");
+
+/// The facts of one item, as label and text.
+fn item_facts(it: &Item<'_>) -> Vec<(&'static str, String)> {
+    let t = it.thread;
+    let a = &t.anchor;
+    let mut rows = Vec::new();
+    if let Some(f) = &it.finding {
+        rows.push((
+            "Verdict",
+            format!(
+                "{} (classified by {}, {})",
+                f.verdict.map_or("no verdict", Verdict::as_str),
+                who(f.classified.actor.as_deref()),
+                datetime(f.classified.at)
+            ),
+        ));
+        if !f.components.is_empty() {
+            let list: Vec<String> = f.components.iter().map(component_label).collect();
+            rows.push(("Components", list.join("\n")));
+        }
+    }
+    rows.push((
+        "Location",
+        format!("{} {} at commit {}", a.path, lines_label(t), a.commit),
+    ));
+    rows.push((
+        "Status",
+        t.resolution().map_or_else(
+            || "open".to_owned(),
+            |r| {
+                format!(
+                    "resolved by {}, {}",
+                    who(r.actor.as_deref()),
+                    datetime(r.at)
+                )
+            },
+        ),
+    ));
+    rows.push(("In the latest version", now_text(&it.now)));
+    rows
+}
+
+/// The report as data for [`PDF_TEMPLATE`]: every string final, nothing
+/// for the template to interpret.
+fn pdf_data(r: &Report<'_>) -> serde_json::Value {
+    use serde_json::json;
+    let row = |label: &str, value: String| json!([label, value]);
+    let mut meta = vec![
+        row("Project", r.project.to_owned()),
+        row(
+            "Generated",
+            format!("{} by {}", datetime(r.generated_at), who(r.generated_by)),
+        ),
+        row(
+            "Tool",
+            format!(
+                "lutshark-index {}, build commit {}",
+                r.about.version, r.about.commit
+            ),
+        ),
+        row("Source of the tool", r.about.source_link.clone()),
+    ];
+    if let Some(v) = r.latest {
+        meta.push(row(
+            "Latest version",
+            format!("{} ({})", super::browse::version_label(v), v.commit),
+        ));
+    }
+    meta.push(row("Selection", r.selection.describe()));
+    meta.push(row("Items", r.items.len().to_string()));
+    let verdicts: Vec<_> = verdict_counts(&r.items)
+        .into_iter()
+        .map(|(v, n)| json!([v, n.to_string()]))
+        .collect();
+    let components: Vec<_> = by_component(&r.items)
+        .values()
+        .map(|(c, its)| {
+            let list: Vec<String> = its
+                .iter()
+                .map(|i| format!("T{} ({})", i.thread.id, item_verdict(i)))
+                .collect();
+            json!([
+                c.id,
+                c.title,
+                format!("{} {}", c.catalogue, c.version),
+                list.join(", ")
+            ])
+        })
+        .collect();
+    let items: Vec<_> = r
+        .items
+        .iter()
+        .map(|it| pdf_item(it, r.selection.history))
+        .collect();
+    json!({
+        "title": format!("Evaluation report: {}", r.project),
+        "meta": meta,
+        "note": "Code is quoted verbatim from the commit named with each item. \
+                 This report cites no cross-references.",
+        "verdicts": verdicts,
+        "components": components,
+        "items": items,
+        "footer": format!(
+            "{} \u{b7} lutshark-index {} (build {}) \u{b7} {}",
+            r.project,
+            r.about.version,
+            r.about.commit.chars().take(12).collect::<String>(),
+            datetime(r.generated_at)
+        ),
+    })
+}
+
+/// One item of [`pdf_data`].
+fn pdf_item(it: &Item<'_>, history: bool) -> serde_json::Value {
+    let t = it.thread;
+    let comments: Vec<_> = t
+        .comments()
+        .iter()
+        .map(|c| pdf_comment(c, history))
+        .collect();
+    serde_json::json!({
+        "heading": format!("T{}: {} {} ({})", t.id, t.anchor.path, lines_label(t), item_verdict(it)),
+        "facts": item_facts(it)
+            .into_iter()
+            .map(|(l, v)| serde_json::json!([l, v]))
+            .collect::<Vec<_>>(),
+        "first": t.anchor.start,
+        "code": t.anchor.excerpt.split('\n').collect::<Vec<_>>(),
+        "comments": comments,
+    })
+}
+
+/// One comment of [`pdf_item`], with its earlier versions if `history`.
+fn pdf_comment(c: &Comment, history: bool) -> serde_json::Value {
+    use serde_json::json;
+    let revisions: Vec<_> = if history && (c.edited() || c.deleted.is_some()) {
+        c.revisions
+            .iter()
+            .map(|v| {
+                json!({
+                    "head": format!("Version of {}, {}:", who(v.actor.as_deref()), datetime(v.at)),
+                    "body": v.body,
+                })
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    json!({
+        "head": format!(
+            "{}, {}{}",
+            who(c.author.as_deref()),
+            datetime(c.posted_at),
+            if c.edited() { " (edited)" } else { "" }
+        ),
+        "body": c.body(),
+        "deleted": c.deleted.as_ref().map(|d| format!(
+            "Deleted by {}, {}.",
+            who(d.actor.as_deref()),
+            datetime(d.at)
+        )),
+        "revisions": revisions,
+    })
+}
+
+/// `lutshark-report-<project>-<date>.<ext>`, with only safe characters.
+fn report_file_name(project: &str, date: &str, ext: &str) -> String {
+    let file: String = project
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    format!("lutshark-report-{file}-{date}.{ext}")
+}
+
+/// A download response with an attachment file name.
+fn download(body: Vec<u8>, content_type: &'static str, file: &str) -> Response {
+    let mut res = body.into_response();
+    let h = res.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{file}\"")) {
+        h.insert(header::CONTENT_DISPOSITION, v);
+    }
+    res
+}
+
 // ----- HTML --------------------------------------------------------------------
 
 fn html_code(lines: &str, first: u32) -> String {
@@ -826,9 +1023,10 @@ fn selection_form(
          <label><input type=\"checkbox\" name=\"history\" value=\"1\"{hist}> include edit history</label> \
          <button class=\"btn small ghost\" type=\"submit\" name=\"apply\" value=\"1\">Apply filters</button></fieldset>\
          <fieldset><legend>Items ({n})</legend><input type=\"hidden\" name=\"sel\" value=\"1\">{list}</fieldset>\
-         {notice}<div class=\"actions\"><button class=\"btn\" type=\"submit\" name=\"format\" value=\"html\">Printable report</button>\
+         {notice}<div class=\"actions\"><button class=\"btn\" type=\"submit\" name=\"format\" value=\"pdf\">Download PDF</button>\
+         <button class=\"btn ghost\" type=\"submit\" name=\"format\" value=\"html\">Printable report</button>\
          <button class=\"btn ghost\" type=\"submit\" name=\"format\" value=\"md\">Download Markdown</button>\
-         <span class=\"muted\">For a PDF, open the printable report and use the browser's Print, Save as PDF.</span></div></form>",
+         <span class=\"muted\">Only ticked items go into the report.</span></div></form>",
         comments = escape(&list_url(project)),
         p = escape(project),
         r1 = radio(Scope::Findings, "findings"),
@@ -878,7 +1076,7 @@ pub(super) async fn report(
         ))
     });
     let chosen: Vec<&Thread> = matching.iter().copied().filter(|t| sel.chosen(t)).collect();
-    let download = matches!(sel.format.as_str(), "html" | "md");
+    let download = matches!(sel.format.as_str(), "html" | "md" | "pdf");
     if !download || chosen.is_empty() {
         let notice = (download && chosen.is_empty()).then_some(if matching.is_empty() {
             "Nothing to report: no item matches these filters."
@@ -931,38 +1129,39 @@ async fn render(
             .collect(),
     };
     tracing::info!(project = %info.name, items = report.items.len(), format = %sel.format, "report generated");
+    let date = super::browse::date(report.generated_at);
     if sel.format == "md" {
-        let date = super::browse::date(report.generated_at);
-        let mut res = markdown(&report).into_response();
-        let h = res.headers_mut();
-        h.insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("text/markdown; charset=utf-8"),
+        return download(
+            markdown(&report).into_bytes(),
+            "text/markdown; charset=utf-8",
+            &report_file_name(&info.name, &date, "md"),
         );
-        let file: String = info
-            .name
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect();
-        if let Ok(v) = HeaderValue::from_str(&format!(
-            "attachment; filename=\"lutshark-report-{file}-{date}.md\""
-        )) {
-            h.insert(header::CONTENT_DISPOSITION, v);
-        }
-        return res;
+    }
+    if sel.format == "pdf" {
+        let input = pdf_data(&report).to_string();
+        let made =
+            tokio::task::spawn_blocking(move || lutshark_pdf::render(PDF_TEMPLATE, &input)).await;
+        return match made {
+            Ok(Ok(pdf)) => download(
+                pdf,
+                "application/pdf",
+                &report_file_name(&info.name, &date, "pdf"),
+            ),
+            Ok(Err(e)) => {
+                tracing::error!(error = %e, "PDF report failed");
+                page_denied(state, headers, &crate::Denied::Internal)
+            }
+            Err(_) => page_denied(state, headers, &crate::Denied::Internal),
+        };
     }
     let mut body = format!(
         "<div class=\"noprint rbar\"><a class=\"btn small ghost\" href=\"?{}\">Change selection</a>\
+         <a class=\"btn small ghost\" href=\"?{}\">Download PDF</a>\
          <a class=\"btn small ghost\" href=\"?{}\">Download Markdown</a>\
-         <span class=\"muted\">Print this page, or save it as PDF, with the browser's Print command.</span></div>\
+         <span class=\"muted\">This page can also be printed with the browser's Print command.</span></div>\
          <article class=\"report\">{}",
         escape(&sel.query("", chosen)),
+        escape(&sel.query("pdf", chosen)),
         escape(&sel.query("md", chosen)),
         html_header(&report)
     );

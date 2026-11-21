@@ -6,8 +6,8 @@ Reports
 
 A report collects findings and review threads of a project (see
 :doc:`findings` and :doc:`comments`) into one document that evaluators can
-quote in the evaluation technical report. It is available as a
-print-ready page, from which the browser makes a PDF, and as Markdown.
+quote in the evaluation technical report. It downloads as a PDF, as
+Markdown, or opens as a print-ready page.
 
 Reports need the permission ``view_comments`` (roles ``auditor`` and
 ``admin``).
@@ -24,7 +24,7 @@ Making a report
    every item that matches.
 3. Untick items you do not want. Only ticked items go into the report; if
    none is ticked, the form says so instead of making an empty report.
-4. Click **Printable report**, or **Download Markdown**.
+4. Click **Download PDF**, **Printable report** or **Download Markdown**.
 
 .. figure:: ../_static/screenshots/report-form.png
    :alt: Report selection with contents, filters and a list of threads
@@ -33,10 +33,12 @@ Making a report
 
    Choosing what goes into a report.
 
-To get a PDF, open the printable report and use the browser's *Print*
-command with *Save as PDF*. The print layout hides the navigation, uses
-black on white, keeps code lines and comments together, and keeps the
-footer with the link to the source code of the running lutshark.
+The PDF is typeset by lutshark itself (Typst, ADR-0012): A4, page numbers,
+the header table, the summary, and one section per item with the quoted
+lines and the discussion. Comment texts are passed to the typesetter as
+data, never as markup. The printable report can also be printed from the
+browser; its print layout hides the navigation, uses black on white and
+keeps the footer with the link to the source code of the running lutshark.
 
 .. figure:: ../_static/screenshots/report-html.png
    :alt: Printable report with the header table, verdict summary, a table
@@ -74,7 +76,7 @@ layout of the report or run in a browser that opens it.
 .. graphviz::
    :caption: From the review data to the document.
    :alt: Threads and findings are filtered by a selection into a report,
-         rendered as a printable page (and PDF from the browser) or as
+         rendered as a PDF typeset by lutshark, a printable page or
          Markdown.
 
    digraph report {
@@ -82,10 +84,10 @@ layout of the report or run in a browser that opens it.
      data [label="Threads and findings\n(review data)", fillcolor="#e5f0fb", color="#1a73c8"];
      sel [label="Selection\nscope, verdict,\ncomponent, items", shape=diamond, style=filled, fillcolor="#fdf0dc", color="#b26a00"];
      html [label="Printable page", fillcolor="#e8f5ee", color="#1d8a4e"];
-     pdf [label="PDF\n(browser: Save as PDF)"];
+     pdf [label="PDF download\n(Typst, in process)", fillcolor="#e8f5ee", color="#1d8a4e"];
      md [label="Markdown\ndownload", fillcolor="#e8f5ee", color="#1d8a4e"];
      etr [label="Evaluation\ntechnical report"];
-     data -> sel; sel -> html; sel -> md; html -> pdf; pdf -> etr; md -> etr;
+     data -> sel; sel -> pdf; sel -> html; sel -> md; pdf -> etr; md -> etr;
    }
 
 URLs
@@ -94,7 +96,7 @@ URLs
 The selection is in the URL, so a report can be bookmarked or regenerated
 later:
 
-``/p/<project>/report?scope=findings|open|all&verdict=<v>&component=<id>&history=1&format=html|md``
+``/p/<project>/report?scope=findings|open|all&verdict=<v>&component=<id>&history=1&format=pdf|html|md``
 
 ``sel=1`` with one ``t=<thread id>`` per item restricts the report to
 those threads. Without ``format`` the selection page is shown.

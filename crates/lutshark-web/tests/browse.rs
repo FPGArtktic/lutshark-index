@@ -1075,11 +1075,28 @@ async fn reports_quote_the_code_and_state_where_it_comes_from() {
         "AGPL footer"
     );
 
-    // An empty choice never becomes an empty report.
-    let (status, _, form) = get(&app, "/p/demo/report?scope=all&sel=1&format=html").await;
+    // A PDF, typeset in process.
+    let (status, headers, pdf) = get(&app, "/p/demo/report?scope=all&format=pdf").await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "application/pdf");
+    let disposition = headers[header::CONTENT_DISPOSITION].to_str().unwrap();
+    assert!(
+        disposition.starts_with("attachment; filename=\"lutshark-report-demo-")
+            && disposition.ends_with(".pdf\""),
+        "{disposition}"
+    );
+    assert!(pdf.starts_with("%PDF-"));
+
+    // An empty choice never becomes an empty report.
+    let (status, headers, form) = get(&app, "/p/demo/report?scope=all&sel=1&format=pdf").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        headers[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("text/html")
+    );
     assert!(form.contains("No item is ticked."), "{form}");
-    assert!(!form.contains("Evaluation report: demo"));
     // Apply filters starts over with every matching item ticked.
     let (_, _, form) = get(&app, "/p/demo/report?scope=all&sel=1&apply=1").await;
     assert!(
