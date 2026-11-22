@@ -43,7 +43,7 @@ impl FrontendInfo {
 }
 
 /// One file handed to a frontend.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceFile {
     /// Repository-relative path.
     pub path: RepoPath,
@@ -60,7 +60,7 @@ impl SourceFile {
 }
 
 /// Everything a frontend needs for one indexing run.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FrontendInput {
     /// Commit the files were read from.
     pub commit: CommitId,
