@@ -122,8 +122,9 @@ All comments of a project
 
 **Security Evaluation Comments** in the toolbar of every project page (or
 ``/p/<project>/comments``) lists the threads of the project by file, with
-the commented lines, the commit and the author. The tabs show open,
-resolved or all threads; replying and resolving work here too.
+the commented lines, the commit and the author, sorted by line within
+each file. The tabs show open, resolved or all threads; replying (behind
+*Reply…*) and resolving work here too.
 
 .. figure:: ../_static/screenshots/comments-list.png
    :alt: Project comment list with Open, Resolved and All tabs and threads

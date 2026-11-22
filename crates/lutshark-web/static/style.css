@@ -841,7 +841,10 @@ article.markdown td img, article.markdown th img { width: 100%; min-width: 160px
 .thread .tn { margin-left: auto; color: var(--muted); font-weight: 400; }
 .badge.open { color: var(--accent); border-color: currentColor; }
 .badge.done { color: var(--muted); border-color: currentColor; }
-.badge.carried { color: var(--warn); border-color: currentColor; }
+.badge.carried, .badge.commit { color: var(--muted); border-color: currentColor; }
+details.replybox > summary { list-style: none; display: inline-block; cursor: pointer; }
+details.replybox > summary::-webkit-details-marker { display: none; }
+details.replybox[open] > summary { display: none; }
 .thread .excerpt { margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--surface-2); font-family: var(--mono); font-size: .82rem; white-space: pre; overflow-x: auto; }
 .comment { padding: 10px 14px; border-bottom: 1px solid var(--border); }
 .comment .cmeta { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: .85rem; }

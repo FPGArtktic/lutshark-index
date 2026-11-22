@@ -303,8 +303,10 @@ pub(super) fn thread_card(t: &Thread, ctx: &Ctx<'_>, note: &str) -> String {
         let _ = write!(
             s,
             "<form class=\"reply\" method=\"post\" action=\"/review/{id}/reply\">{back}\
-             <textarea name=\"body\" required maxlength=\"{max}\" rows=\"2\" placeholder=\"Reply\u{2026}\"></textarea>\
-             <div class=\"actions\"><button class=\"btn small\" type=\"submit\">Reply</button>\
+             <details class=\"replybox\"><summary class=\"btn small\">Reply\u{2026}</summary>\
+             <textarea name=\"body\" required maxlength=\"{max}\" rows=\"3\" placeholder=\"Reply\u{2026}\"></textarea>\
+             <div class=\"actions\"><button class=\"btn small\" type=\"submit\">Send reply</button></div></details>\
+             <div class=\"actions\">\
              <button class=\"btn small ghost\" type=\"submit\" formaction=\"/review/{id}/{verb}\" formnovalidate>{label}</button>\
              <a class=\"btn small ghost\" href=\"{finding}\" title=\"Classify this thread as a security \
              evaluation finding: a verdict and the Common Criteria components it is evidence for\">{finding_label}</a></div></form>",
@@ -749,9 +751,11 @@ fn list_body(
             escape(&path_url(project, lutshark_git::LATEST, path)),
             escape(path)
         );
+        let mut list = list.clone();
+        list.sort_by_key(|t| (t.anchor.start, t.id.0));
         for t in list {
             let note = format!(
-                "<a class=\"badge carried\" href=\"{}\">on {}</a>{}",
+                "<a class=\"badge commit\" href=\"{}\" title=\"the commit this thread was written on\">written at {}</a>{}",
                 escape(&thread_url(t)),
                 escape(t.anchor.commit.short()),
                 t.opened().map_or_else(String::new, |o| format!(

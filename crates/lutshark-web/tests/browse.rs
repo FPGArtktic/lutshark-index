@@ -1327,3 +1327,37 @@ async fn a_finding_records_its_rationale() {
         "{md}"
     );
 }
+
+/// The comment list sorts threads by line, shows the commit as a neutral
+/// fact and keeps reply boxes folded.
+#[tokio::test]
+async fn the_comment_list_is_sorted_and_quiet() {
+    let (app, _) = app("list-order", Role::Auditor);
+    let file = "/p/demo/v1.0/source/rtl/top.v";
+    let (_, _, draft) = get(&app, &format!("{file}?comment=1")).await;
+    let commit = hidden(&draft, "commit");
+    for line in ["3", "1"] {
+        let (status, _, _) = post(
+            &app,
+            "/p/demo/comment",
+            &[
+                ("commit", &commit),
+                ("path", "rtl/top.v"),
+                ("start", line),
+                ("end", line),
+                ("body", "note"),
+            ],
+            "same-origin",
+        )
+        .await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+    }
+    let (_, _, list) = get(&app, "/p/demo/comments").await;
+    let t2 = list.find("id=\"T2\"").unwrap();
+    let t1 = list.find("id=\"T1\"").unwrap();
+    assert!(t2 < t1, "line 1 (T2) before line 3 (T1)");
+    assert!(list.contains("class=\"badge commit\""), "{list}");
+    assert!(list.contains(
+        "<details class=\"replybox\"><summary class=\"btn small\">Reply\u{2026}</summary>"
+    ));
+}
