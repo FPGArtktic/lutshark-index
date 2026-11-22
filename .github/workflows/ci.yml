@@ -83,6 +83,15 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # The Verilog frontend's tests run slang (ADR-0003); the release
+      # binary is pinned by its checksum.
+      - name: Install slang
+        run: |
+          curl -fsSL -o /tmp/slang.tar.gz \
+            https://github.com/MikePopoloski/slang/releases/download/v12.2/slang-linux-x86_64.tar.gz
+          echo "5115a2db6a12fa0a9535a95c536d8ca3de0ab0c5149c7668d898d4758cc197d7  /tmp/slang.tar.gz" | sha256sum -c -
+          mkdir -p /opt/slang && tar -xzf /tmp/slang.tar.gz -C /opt/slang
+          echo "LUTSHARK_SLANG=/opt/slang/slang" >> "$GITHUB_ENV"
       - run: scripts/checkpatch.sh test
 
   deny:

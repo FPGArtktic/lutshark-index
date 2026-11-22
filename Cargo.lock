@@ -2650,6 +2650,7 @@ name = "lutshark-hdl-verilog"
 version = "0.1.0"
 dependencies = [
  "lutshark-model",
+ "serde_json",
 ]
 
 [[package]]
