@@ -456,6 +456,9 @@ fn markdown_item(it: &Item<'_>, history: bool) -> String {
                 .collect();
             let _ = writeln!(s, "- **Components:** {}", list.join("; "));
         }
+        if !f.rationale.is_empty() {
+            let _ = writeln!(s, "- **Rationale:**\n\n{}\n", md_quote(&f.rationale));
+        }
     }
     let _ = writeln!(
         s,
@@ -544,6 +547,9 @@ fn item_facts(it: &Item<'_>) -> Vec<(&'static str, String)> {
         if !f.components.is_empty() {
             let list: Vec<String> = f.components.iter().map(component_label).collect();
             rows.push(("Components", list.join("\n")));
+        }
+        if !f.rationale.is_empty() {
+            rows.push(("Rationale", f.rationale.clone()));
         }
     }
     rows.push((
@@ -852,6 +858,13 @@ fn html_item(it: &Item<'_>, history: bool) -> String {
                 })
                 .collect();
             let _ = write!(s, "<dt>Components</dt><dd>{}</dd>", list.join("<br>"));
+        }
+        if !f.rationale.is_empty() {
+            let _ = write!(
+                s,
+                "<dt>Rationale</dt><dd class=\"cbody\">{}</dd>",
+                escape(&f.rationale)
+            );
         }
     }
     let _ = write!(

@@ -1271,3 +1271,59 @@ async fn review_pages_say_when_nobody_is_attributable() {
     let (_, _, html) = get(&app, "/p/demo/report?scope=all&format=html").await;
     assert!(html.contains("<tr><th>Attribution</th>"), "{html}");
 }
+
+/// A finding carries the evaluator's rationale into the thread, the form
+/// and the reports; the form puts the source-code classes first.
+#[tokio::test]
+async fn a_finding_records_its_rationale() {
+    let (app, _) = app("rationale", Role::Auditor);
+    let file = "/p/demo/v1.0/source/top.sdc";
+    let (_, _, draft) = get(&app, &format!("{file}?comment=1")).await;
+    let (status, _, _) = post(
+        &app,
+        "/p/demo/comment",
+        &[
+            ("commit", &hidden(&draft, "commit")),
+            ("path", "top.sdc"),
+            ("start", "1"),
+            ("end", "1"),
+            ("body", "Clock constraint."),
+        ],
+        "same-origin",
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, _, form) = get(&app, "/review/1/finding").await;
+    assert!(form.contains("<textarea name=\"rationale\""), "{form}");
+    assert_eq!(form.matches(">Save finding</button>").count(), 2);
+    let adv = form.find("<b>ADV_ARC</b>").unwrap();
+    let others = form.find("Other assurance classes").unwrap();
+    let alc = form.find("<b>ALC_CMC</b>").unwrap();
+    assert!(adv < others && others < alc, "source-code classes first");
+    assert!(form.contains(">CC catalogues</span>"), "sidebar link");
+
+    let (status, _, _) = post(
+        &app,
+        "/review/1/finding",
+        &[
+            ("verdict", "fail"),
+            ("c", "cc-3.1r5|ADV_ARC.1"),
+            ("rationale", "JTAG stays open\r\nin production."),
+        ],
+        "same-origin",
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, _, page) = get(&app, file).await;
+    assert!(
+        page.contains("<b>Rationale</b><div class=\"cbody\">JTAG stays open\nin production.</div>"),
+        "{page}"
+    );
+    let (_, _, form) = get(&app, "/review/1/finding").await;
+    assert!(form.contains(">JTAG stays open\nin production.</textarea>"));
+    let (_, _, md) = get(&app, "/p/demo/report?format=md").await;
+    assert!(
+        md.contains("- **Rationale:**\n\n> JTAG stays open\n> in production."),
+        "{md}"
+    );
+}

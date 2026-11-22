@@ -112,6 +112,8 @@ pub enum Nav {
     Search,
     /// Coverage report (`/coverage`).
     Coverage,
+    /// Criteria catalogues of findings (`/criteria`).
+    Criteria,
     /// Build and licence information (`/about`).
     About,
     /// No sidebar (login page).
@@ -277,6 +279,9 @@ fn sidebar(chrome: &Chrome<'_>) -> String {
             icon::COVERAGE,
             "Index completeness",
         );
+    }
+    if p.can(Permission::ViewComments) {
+        item(Nav::Criteria, "/criteria", icon::TAG, "CC catalogues");
     }
     item(Nav::About, "/about", icon::ABOUT, "About");
     s.push_str("</nav>");

@@ -89,6 +89,7 @@ fn classifications(
     &lutshark_store::review::Event,
     Option<Verdict>,
     &[ComponentRef],
+    &str,
 )> {
     t.events
         .iter()
@@ -96,8 +97,8 @@ fn classifications(
             Action::Classify {
                 verdict,
                 components,
-                ..
-            } => Some((e, *verdict, components.as_slice())),
+                rationale,
+            } => Some((e, *verdict, components.as_slice(), rationale.as_str())),
             _ => None,
         })
         .collect()
@@ -112,11 +113,11 @@ fn history(t: &Thread) -> String {
         "<details class=\"hist\"><summary>Finding history ({} changes)</summary><ol>",
         all.len()
     );
-    for (e, verdict, components) in all {
+    for (e, verdict, components, rationale) in all {
         let ids: Vec<&str> = components.iter().map(|c| c.id.as_str()).collect();
         let _ = write!(
             s,
-            "<li><div class=\"cmeta\"><b>{}</b><span>{}</span></div><div class=\"cbody\">{}{}</div></li>",
+            "<li><div class=\"cmeta\"><b>{}</b><span>{}</span></div><div class=\"cbody\">{}{}{}</div></li>",
             escape(&who(e.actor.as_deref())),
             datetime(e.at),
             if components.is_empty() && verdict.is_none() {
@@ -128,6 +129,11 @@ fn history(t: &Thread) -> String {
                 String::new()
             } else {
                 format!(" \u{b7} {}", escape(&ids.join(", ")))
+            },
+            if rationale.is_empty() {
+                String::new()
+            } else {
+                format!("<br><span class=\"muted\">{}</span>", escape(rationale))
             }
         );
     }
@@ -165,6 +171,13 @@ pub(super) fn block(t: &Thread, f: Option<&Finding>) -> String {
             );
         }
         s.push_str("</ul>");
+    }
+    if !f.rationale.is_empty() {
+        let _ = write!(
+            s,
+            "<div class=\"rationale\"><b>Rationale</b><div class=\"cbody\">{}</div></div>",
+            escape(&f.rationale)
+        );
     }
     s.push_str(&history(t));
     s.push_str("</div>");
@@ -237,10 +250,37 @@ fn catalogue_section(c: &Catalogue, current: &[ComponentRef], first: bool) -> St
             String::new()
         }
     );
-    if let Some(note) = &c.note {
-        let _ = write!(s, "<p class=\"alert\">{}</p>", escape(note));
+    if c.note.is_some() {
+        s.push_str(
+            "<p class=\"muted\">This catalogue file carries a maintenance note; see \
+             <a href=\"/criteria\">CC catalogues</a>.</p>",
+        );
     }
-    for fam in &c.families {
+    // The classes that apply to source code first; the others folded
+    // unless something in them is selected.
+    let source = |id: &str| ["ADV", "ATE", "AVA"].iter().any(|p| id.starts_with(p));
+    let (first, rest): (Vec<_>, Vec<_>) = c.families.iter().partition(|f| source(&f.id));
+    let rest_selected = rest.iter().any(|f| {
+        f.components.iter().any(|comp| {
+            current
+                .iter()
+                .any(|r| r.catalogue == c.name && r.version == c.version && r.id == comp.id)
+        })
+    });
+    let mut classes: Vec<&str> = rest
+        .iter()
+        .map(|f| f.id.split('_').next().unwrap_or(&f.id))
+        .collect();
+    classes.dedup();
+    let others_open = format!(
+        "<details class=\"others\"{}><summary>Other assurance classes ({})</summary>",
+        if rest_selected { " open" } else { "" },
+        escape(&classes.join(", "))
+    );
+    for (i, fam) in first.iter().chain(rest.iter()).enumerate() {
+        if i == first.len() && !rest.is_empty() {
+            s.push_str(&others_open);
+        }
         let _ = write!(
             s,
             "<fieldset class=\"fam\"><legend><b>{}</b> {}</legend>",
@@ -266,6 +306,9 @@ fn catalogue_section(c: &Catalogue, current: &[ComponentRef], first: bool) -> St
             );
         }
         s.push_str("</fieldset>");
+    }
+    if !rest.is_empty() {
+        s.push_str("</details>");
     }
     s.push_str("</details>");
     s
@@ -320,6 +363,10 @@ fn finding_form(state: &AppState, t: &Thread, back: &str) -> String {
         "<form class=\"card pad findingform\" method=\"post\" action=\"/review/{id}/finding\">\
          <input type=\"hidden\" name=\"back\" value=\"{back}\">\
          <fieldset class=\"verdicts\"><legend>Verdict</legend>{radios}</fieldset>\
+         <label class=\"field\">Rationale <span class=\"muted\">(why this verdict and these \
+         components; recorded with the finding)</span>\
+         <textarea name=\"rationale\" rows=\"4\" maxlength=\"{max}\">{rationale}</textarea></label>\
+         <div class=\"actions\"><button class=\"btn\" type=\"submit\">Save finding</button></div>\
          <h2>Components</h2><p class=\"muted\">The components this thread is evidence for. \
          The catalogue name, version and title are recorded with the finding.</p>{cats}\
          <div class=\"actions\"><button class=\"btn\" type=\"submit\">Save finding</button>\
@@ -328,6 +375,8 @@ fn finding_form(state: &AppState, t: &Thread, back: &str) -> String {
         id = t.id,
         back = escape(back),
         cancel = escape(&format!("{back}#T{}", t.id)),
+        max = lutshark_store::review::MAX_BODY_BYTES,
+        rationale = escape(finding.as_ref().map_or("", |f| f.rationale.as_str())),
     )
 }
 
@@ -439,8 +488,10 @@ fn classification(
     let current = t.finding().map(|f| f.components).unwrap_or_default();
     let mut verdict = None;
     let mut components = Vec::new();
+    let mut rationale = String::new();
     for (k, v) in fields {
         match k.as_str() {
+            "rationale" => v.replace("\r\n", "\n").trim().clone_into(&mut rationale),
             "verdict" if !v.is_empty() => {
                 verdict = Some(
                     Verdict::parse(v)
@@ -477,7 +528,7 @@ fn classification(
     Ok(Action::Classify {
         verdict,
         components,
-        rationale: String::new(),
+        rationale,
     })
 }
 
@@ -571,7 +622,7 @@ pub(super) async fn criteria_page(State(state): State<AppState>, headers: Header
         }
         body.push_str("</tbody></table></details>");
     }
-    let mut ch = chrome(&state, &headers, Nav::None, "/criteria");
+    let mut ch = chrome(&state, &headers, Nav::Criteria, "/criteria");
     ch.principal = Some(&principal);
     Html(page("Criteria catalogues", &ch, &body)).into_response()
 }

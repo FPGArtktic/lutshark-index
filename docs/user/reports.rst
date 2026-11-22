@@ -61,7 +61,7 @@ Summary
    with the items that cite it: the evidence per assurance component.
 
 One section per item
-   Verdict, components (with the catalogue name and version recorded when
+   Verdict, the evaluator's rationale, components (with the catalogue name and version recorded when
    tagged), file, line range and the **full commit id** the code is quoted
    from, open or resolved, whether the lines are **unchanged in the latest
    version** (checked against the repository, not guessed), the quoted

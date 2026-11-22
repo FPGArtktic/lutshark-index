@@ -27,9 +27,17 @@ Classifying a thread
 
 1. Click **Mark as Common Criteria finding…** (or **Change Common
    Criteria finding…**) under a thread.
-2. Choose a verdict, or leave *not decided*.
+2. Choose a verdict, or leave *not decided*, and write the **rationale**:
+   why this verdict and these components. It is recorded with the finding,
+   shown in the thread and quoted in reports; changing only the rationale
+   is a new classification in the history. **Save finding** below the
+   rationale saves without scrolling to the components.
 3. Tick the components. Each catalogue is a collapsible section with its
-   families; the family description says what the family is about.
+   families: the classes that apply to source code (ADV, ATE, AVA) first,
+   the other classes folded under *Other assurance classes* unless
+   something in them is selected. The family description says what the
+   family is about. *CC catalogues* in the sidebar lists the loaded
+   catalogues.
 4. Click **Save finding**.
 
 .. figure:: ../_static/screenshots/finding-form.png
