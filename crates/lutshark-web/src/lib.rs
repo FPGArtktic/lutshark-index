@@ -28,6 +28,7 @@
 
 pub mod catalog;
 pub mod config;
+mod constraints;
 pub mod criteria;
 pub mod html;
 pub mod markdown;

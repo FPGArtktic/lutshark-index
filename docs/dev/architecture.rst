@@ -79,9 +79,11 @@ sandbox; constraint references), ``lexical`` (HDL and other Tcl;
 declarations and name references, ADR-0005), then the semantic HDL stubs.
 Each file goes to the first frontend that accepts it. After all frontends
 ran, the indexer links names in constraint references to ports of the
-``TOP_LEVEL_ENTITY`` named by the QSF (``resolved``), or to the only port
-of that name (``heuristic``); otherwise they stay ``unresolved`` with the
-reason in the detail.
+``TOP_LEVEL_ENTITY`` of the file's Quartus project (``resolved``; a project
+is a QSF and its directory, see ``constraints.rs``), or to the only port
+of that name when no top-level entity is known (``heuristic``); otherwise
+they stay ``unresolved`` with the reason in the detail. Platform Designer
+facts are then joined across frontends (``platform.rs``, ADR-0011).
 
 Invariants
 ----------

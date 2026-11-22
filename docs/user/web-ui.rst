@@ -270,8 +270,12 @@ call site, unknown commands and Tcl errors.
 Every port, pin or net those commands name becomes a *constraint*
 reference on the identifier page:
 
-* ``resolved`` when the QSF names the top-level entity
-  (``TOP_LEVEL_ENTITY``) and exactly one of its ports has that name;
+* ``resolved`` when the file's Quartus project names its top-level entity
+  (``TOP_LEVEL_ENTITY``) and exactly one of its ports has that name. A
+  project is a QSF and its directory: a QSF uses its own top-level entity,
+  any other constraint file the project whose directory is the deepest one
+  containing it, so several projects in one repository (boards, revisions)
+  do not get in each other's way. The reason names the project;
 * ``heuristic`` when no top-level entity is known but exactly one port in
   the whole version has that name;
 * ``unresolved`` otherwise (several matches, wildcards such as
