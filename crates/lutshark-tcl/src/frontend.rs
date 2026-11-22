@@ -836,6 +836,34 @@ mod tests {
     }
 
     #[test]
+    fn interface_assignments_and_port_properties_are_recorded_not_unknown() {
+        let hw = "package require -exact qsys 16.1\n\
+                  add_interface s0 avalon end\n\
+                  set_interface_assignment s0 embeddedsw.configuration.isFlash 0\n\
+                  add_interface_port s0 s0_address address Input 4\n\
+                  set_port_property s0_address VHDL_TYPE STD_LOGIC_VECTOR\n";
+        let input = input(&[("mem_hw.tcl", hw)]);
+        let out = TclFrontend::new().index(&input).unwrap();
+        assert_eq!(out.validate(&input), vec![]);
+        assert_eq!(out.coverage.entries[0].status, CoverageStatus::Indexed);
+        let eval =
+            evaluate_file(&RepoPath::new("mem_hw.tcl").unwrap(), Language::HwTcl, hw).unwrap();
+        assert!(
+            eval.unknown_commands.is_empty(),
+            "{:?}",
+            eval.unknown_commands
+        );
+        let rendered: Vec<String> = eval.records.iter().map(render).collect();
+        assert!(rendered.contains(
+            &"set_interface_assignment s0 embeddedsw.configuration.isFlash 0".to_owned()
+        ));
+        assert!(
+            rendered
+                .contains(&"set_port_property s0_address VHDL_TYPE STD_LOGIC_VECTOR".to_owned())
+        );
+    }
+
+    #[test]
     fn base_names_drop_bus_indices_only() {
         assert_eq!(base_name("led[3]"), "led");
         assert_eq!(base_name("key[*]"), "key");

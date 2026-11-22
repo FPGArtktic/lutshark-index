@@ -129,10 +129,22 @@ pub const SUBSTITUTE_COMMANDS: &[SubstituteCommand] = &[
     sub("add_interface", HW, false, "component interface"),
     sub("set_interface_property", HW, false, "interface property"),
     sub(
+        "set_interface_assignment",
+        HW,
+        false,
+        "interface assignment, e.g. embedded-software settings",
+    ),
+    sub(
         "add_interface_port",
         HW,
         false,
         "maps an interface signal to an HDL port",
+    ),
+    sub(
+        "set_port_property",
+        HW,
+        false,
+        "HDL port property, e.g. its VHDL type or termination",
     ),
 ];
 
