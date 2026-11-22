@@ -228,6 +228,11 @@ async fn browse_directories_files_and_versions() {
     assert!(file.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     assert!(!file.contains("<script>"));
     assert!(file.contains(">verilog<"));
+    // A file's panel keeps branches and tags; its own changes replace the
+    // project's recent commits.
+    assert!(file.contains("<h3>Tags<span class=\"count\">1</span></h3>"));
+    assert!(file.contains("<h3>Changes to this file<span class=\"count\">2</span></h3>"));
+    assert!(!file.contains("<h3>Recent commits"));
     // Syntax colouring and identifier links.
     assert!(file.contains("<span class=\"kw\">module</span>"));
     assert!(file.contains("href=\"/p/demo/v1.0/ident/clk\""));

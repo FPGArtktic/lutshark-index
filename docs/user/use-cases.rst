@@ -241,8 +241,8 @@ What changed between two releases?
    }
 
 1. Open the version panel and choose the versions, or press *Compare*.
-   Branches, tags and recent commits are offered; in a file only the
-   commits that changed that file.
+   Branches, tags and recent commits are offered; in a file the commits
+   that changed that file take the place of the recent commits.
 
    .. figure:: ../_static/screenshots/version-panel.png
       :alt: Version panel open with latest, branches, tags and recent

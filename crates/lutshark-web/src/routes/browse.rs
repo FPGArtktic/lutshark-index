@@ -96,9 +96,8 @@ pub(super) fn version_panel(
     )
 }
 
-/// [`version_panel`] with a custom heading; with `file_history`, only the
-/// commits that changed the file are offered.
-#[allow(clippy::too_many_lines)] // one panel, sections built in order
+/// [`version_panel`] with a custom heading; with `file_history`, the
+/// commits that changed the file are offered instead of the recent ones.
 pub(super) fn version_panel_titled(
     info: &ProjectInfo,
     current: &Version,
@@ -163,58 +162,32 @@ pub(super) fn version_panel_titled(
         .into_iter()
         .map(|v| item(v, icon::TAG, &v.name, None))
         .collect();
-    let commits: Vec<String> = info
-        .history
-        .iter()
-        .map(|v| {
-            let summary = match &v.kind {
-                VersionKind::Commit { summary } => summary.as_str(),
-                _ => "",
-            };
-            let title = if summary.is_empty() {
-                v.commit.short()
-            } else {
-                summary
-            };
-            item(v, icon::COMMIT, title, None)
-        })
-        .collect();
+    let commit_item = |v: &Version| {
+        let summary = match &v.kind {
+            VersionKind::Commit { summary } => summary.as_str(),
+            _ => "",
+        };
+        let title = if summary.is_empty() {
+            v.commit.short()
+        } else {
+            summary
+        };
+        item(v, icon::COMMIT, title, None)
+    };
+    // For a single file, the commits that changed it replace the recent
+    // commits of the project; branches and tags stay (the file may be
+    // absent there, which its page then says).
+    let commits = match file_history {
+        Some(h) => section("Changes to this file", h.iter().map(commit_item).collect()),
+        None => section(
+            "Recent commits",
+            info.history.iter().map(commit_item).collect(),
+        ),
+    };
     let current_icon = match current.kind {
         VersionKind::Tag => icon::TAG,
         VersionKind::Branch => icon::BRANCH,
         _ => icon::COMMIT,
-    };
-    // For a single file only the commits that changed it are relevant.
-    let (local, remote, tags, commits) = match file_history {
-        Some(h) => {
-            let changed: Vec<String> = h
-                .iter()
-                .map(|v| {
-                    let summary = match &v.kind {
-                        VersionKind::Commit { summary } => summary.as_str(),
-                        _ => "",
-                    };
-                    let title = if summary.is_empty() {
-                        v.commit.short()
-                    } else {
-                        summary
-                    };
-                    item(v, icon::COMMIT, title, None)
-                })
-                .collect();
-            (
-                String::new(),
-                String::new(),
-                String::new(),
-                section("Changes to this file", changed),
-            )
-        }
-        None => (
-            section("Branches", local),
-            section("Remote branches", remote),
-            section("Tags", tags),
-            section("Recent commits", commits),
-        ),
     };
     format!(
         "<details class=\"versions\"><summary>{ico}<span class=\"vlabel\">{label}</span></summary>\
@@ -225,6 +198,9 @@ pub(super) fn version_panel_titled(
         title = escape(title),
         hint = escape(hint),
         latest = section("Latest", latest),
+        local = section("Branches", local),
+        remote = section("Remote branches", remote),
+        tags = section("Tags", tags),
     )
 }
 

@@ -103,12 +103,13 @@ be opened by its full id in the URL; it is indexed when first needed.
 
    The version panel of a directory.
 
-In a file, the panel lists only the commits that changed that file, so
-that stepping through the history of a file never shows identical
-versions.
+In a file, the panel lists the commits that changed that file instead of
+the recent commits, so that stepping through the history of a file never
+shows identical versions; ``latest``, branches and tags are offered as
+well (where the file does not exist in one of them, its page says so).
 
 .. figure:: ../_static/screenshots/compare-file-history.png
-   :alt: Version panel of blink_div.v listing only the two commits that
+   :alt: Version panel of blink_div.v listing the two commits that
          changed it
    :width: 100%
 
@@ -344,7 +345,8 @@ failed; constraints those calls would have set are not compared.
 Opening a file shows a graphical diff with syntax colouring, clickable
 identifiers and line numbers that link to the file in that version. It
 lists only the commits of the range that changed this file, and its
-version panels offer only such commits. Unchanged stretches are folded;
+version panels offer such commits next to ``latest``, branches and tags.
+Unchanged stretches are folded;
 *Whole file* shows everything. Binary and very large files are reported
 but not compared line by line.
 
