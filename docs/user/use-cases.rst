@@ -171,7 +171,11 @@ the system ``top_sys``.
 
 1. Open ``top_sys.qsys``. Instance names, component types, exported
    interfaces and connection end points are links; the version panel,
-   comments and marks work as in any other file.
+   comments and marks work as in any other file. The *System* tab shows
+   the same file as tables: instances with the component or ``.ip`` file
+   that defines them, memory-mapped connections (master, slave, base
+   address, sorted by master and address), other connections and exports,
+   each row linked to its line.
 
    .. figure:: ../_static/screenshots/qsys-source.png
       :alt: top_sys.qsys with syntax colouring; the export of

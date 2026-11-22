@@ -702,6 +702,43 @@ async fn source(
                         )
                     )
                 }
+            } else if let Some(p) = path
+                .as_ref()
+                .filter(|p| Language::from_path(p).is_some_and(lutshark_qsys::handles))
+            {
+                let system = params.view == "system";
+                let tabs = format!(
+                    "<div class=\"tabs\"><a{} href=\"?\">Source</a><a{} href=\"?view=system\">System</a></div>",
+                    if system { "" } else { " class=\"active\"" },
+                    if system { " class=\"active\"" } else { "" },
+                );
+                if system {
+                    let elsewhere = review
+                        .as_ref()
+                        .map(|r| r.elsewhere("?"))
+                        .unwrap_or_default();
+                    format!(
+                        "{tabs}{elsewhere}{}",
+                        super::system::render(
+                            &info.name,
+                            &v.name,
+                            p,
+                            &String::from_utf8_lossy(&bytes)
+                        )
+                    )
+                } else {
+                    format!(
+                        "{tabs}{}",
+                        render_file(
+                            &info.name,
+                            &v.name,
+                            path.as_ref(),
+                            &bytes,
+                            marks.as_ref(),
+                            review.as_ref(),
+                        )
+                    )
+                }
             } else {
                 let tabs = if md {
                     "<div class=\"tabs\"><a href=\"?\">Rendered</a><a class=\"active\" href=\"?view=source\">Source</a></div>"

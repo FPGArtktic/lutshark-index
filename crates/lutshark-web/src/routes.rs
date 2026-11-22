@@ -32,6 +32,7 @@ mod findings;
 mod raw;
 mod refs;
 mod report;
+mod system;
 
 pub(crate) use raw::has_image_extension;
 

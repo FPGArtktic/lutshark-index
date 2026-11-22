@@ -246,6 +246,14 @@ Tcl-based files have two tabs. *Source* shows the file as written:
 
    ``blinky.sdc`` as written, with a variable and a ``for`` loop.
 
+Platform Designer files (``.qsys``, ``.ip``) have a *System* tab next to
+*Source*: the instances with their component type and the ``.ip`` file
+that defines them, the memory-mapped connections (which master reaches
+which slave at which base address, sorted by master and address), the
+other connections and the exports, every row linked to its line and every
+name to its identifier page. It reads the file with the same parser as the
+index; an IP-XACT ``.ip`` file shows its bus interfaces.
+
 *Evaluated (Tcl sandbox)* shows, under every source line that did
 something, the commands exactly as Quartus would see them: variables
 substituted (``$clk_period`` becomes ``16.000``), ``foreach``/``for`` loops

@@ -58,7 +58,7 @@ fn is_path(name: &str) -> bool {
 
 /// `rel` relative to `dir`, normalised; `None` if it leaves the repository
 /// or is absolute.
-fn join(dir: &str, rel: &str) -> Option<String> {
+pub(crate) fn join(dir: &str, rel: &str) -> Option<String> {
     let rel = rel.replace('\\', "/");
     if rel.starts_with('/') || rel.as_bytes().get(1) == Some(&b':') {
         return None;
