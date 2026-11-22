@@ -252,6 +252,9 @@ pub struct Walk {
     /// Entries that are not regular files or whose names do not form a
     /// valid path, with the reason. Nothing is dropped silently.
     pub skipped: Vec<(String, String)>,
+    /// Git submodules: path and the commit of the other repository they
+    /// point at. Their content is not part of this repository.
+    pub submodules: Vec<(RepoPath, CommitId)>,
 }
 
 /// Metadata of one commit.
@@ -889,13 +892,21 @@ impl GitRepo {
                         .push((full, "path is not a valid repository path".to_owned()));
                     continue;
                 };
+                // Submodules are reported whatever `want` says: a directory
+                // name says nothing about the files inside.
+                if mode.is_commit() {
+                    match CommitId::new(e.object_id().to_hex().to_string()) {
+                        Ok(c) => out.submodules.push((path, c)),
+                        Err(_) => out
+                            .skipped
+                            .push((full, "submodule with an invalid commit id".to_owned())),
+                    }
+                    continue;
+                }
                 if !want(&path) {
                     continue;
                 }
-                if mode.is_commit() {
-                    out.skipped
-                        .push((full, "submodule (not part of this repository)".to_owned()));
-                } else if mode.is_link() {
+                if mode.is_link() {
                     out.skipped
                         .push((full, "symbolic link (not followed)".to_owned()));
                 } else {
@@ -908,7 +919,85 @@ impl GitRepo {
         }
         out.files.sort_by(|a, b| a.path.cmp(&b.path));
         out.skipped.sort();
+        out.submodules.sort();
         Ok(out)
+    }
+
+    /// Whether this repository has the commit `commit` (for matching a
+    /// submodule of another repository; nothing is fetched).
+    #[must_use]
+    pub fn has_commit(&self, commit: &CommitId) -> bool {
+        let repo = self.repo.to_thread_local();
+        object_id(commit).is_ok_and(|id| repo.find_commit(id).is_ok())
+    }
+
+    /// The submodule `path` lies in (or is), if any: its path and the
+    /// commit it points at.
+    ///
+    /// # Errors
+    ///
+    /// [`GitError::Git`] if objects cannot be read.
+    pub fn gitlink(
+        &self,
+        commit: &CommitId,
+        path: &RepoPath,
+    ) -> Result<Option<(RepoPath, CommitId)>, GitError> {
+        let repo = self.repo.to_thread_local();
+        let root = Self::tree_at(&repo, commit, None)?;
+        let mut prefix = String::new();
+        for part in path.as_str().split('/') {
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(part);
+            let Some(entry) = root.lookup_entry_by_path(&prefix).map_err(git)? else {
+                return Ok(None);
+            };
+            let mode = entry.mode();
+            if mode.is_commit() {
+                let id = CommitId::new(entry.object_id().to_hex().to_string())
+                    .map_err(|e| GitError::Git(e.to_string()))?;
+                let at = RepoPath::new(prefix).map_err(|e| GitError::Git(e.to_string()))?;
+                return Ok(Some((at, id)));
+            }
+            if !mode.is_tree() {
+                return Ok(None);
+            }
+        }
+        Ok(None)
+    }
+
+    /// The URLs `.gitmodules` gives for submodule paths (informational:
+    /// nothing is ever fetched from them).
+    #[must_use]
+    pub fn submodule_urls(&self, commit: &CommitId) -> BTreeMap<String, String> {
+        let Ok(path) = RepoPath::new(".gitmodules") else {
+            return BTreeMap::new();
+        };
+        let Ok(bytes) = self.read_file(commit, &path) else {
+            return BTreeMap::new();
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let mut out = BTreeMap::new();
+        let (mut path, mut url) = (None::<String>, None::<String>);
+        let mut flush = |path: &mut Option<String>, url: &mut Option<String>| {
+            if let (Some(p), Some(u)) = (path.take(), url.take()) {
+                out.insert(p, u);
+            }
+        };
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('[') {
+                flush(&mut path, &mut url);
+            } else if let Some((k, v)) = line.split_once('=') {
+                match k.trim() {
+                    "path" => path = Some(v.trim().to_owned()),
+                    "url" => url = Some(v.trim().to_owned()),
+                    _ => {}
+                }
+            }
+        }
+        flush(&mut path, &mut url);
+        out
     }
 }
 
@@ -1192,5 +1281,111 @@ mod tests {
         for bad in ["", ".hidden", "a b", "a/b", "ą", "x%2F"] {
             assert!(!is_valid_project_name(bad), "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod submodule_tests {
+    use super::*;
+    use gix::objs::tree::{Entry, EntryKind as K};
+
+    fn tree(repo: &gix::Repository, entries: Vec<(&str, K, gix::ObjectId)>) -> gix::ObjectId {
+        let mut entries: Vec<Entry> = entries
+            .into_iter()
+            .map(|(n, k, oid)| Entry {
+                mode: k.into(),
+                filename: n.into(),
+                oid,
+            })
+            .collect();
+        entries.sort();
+        repo.write_object(gix::objs::Tree { entries })
+            .unwrap()
+            .detach()
+    }
+
+    #[test]
+    fn submodules_are_reported_located_and_matched() {
+        let dir = std::env::temp_dir().join(format!("lutshark-git-sub-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let sig = gix::actor::SignatureRef {
+            name: "T".into(),
+            email: "t@example.org".into(),
+            time: "1000 +0000",
+        };
+        // The library repository and one of its commits.
+        let lib = gix::init_bare(dir.join("lib.git")).unwrap();
+        let core = lib.write_blob(b"entity core is end;\n").unwrap().detach();
+        let lib_tree = tree(&lib, vec![("core.vhd", K::Blob, core)]);
+        let lib_commit = lib
+            .commit_as(
+                sig,
+                sig,
+                "refs/heads/main",
+                "lib",
+                lib_tree,
+                Vec::<gix::ObjectId>::new(),
+            )
+            .unwrap()
+            .detach();
+        // The board repository: the library as submodule "ext/lib".
+        let board = gix::init_bare(dir.join("board.git")).unwrap();
+        let modules = board
+            .write_blob(
+                b"[submodule \"lib\"]\n\tpath = ext/lib\n\turl = https://example.org/lib.git\n",
+            )
+            .unwrap()
+            .detach();
+        let ext = tree(&board, vec![("lib", K::Commit, lib_commit)]);
+        let t = tree(
+            &board,
+            vec![(".gitmodules", K::Blob, modules), ("ext", K::Tree, ext)],
+        );
+        let c = board
+            .commit_as(
+                sig,
+                sig,
+                "refs/heads/main",
+                "board",
+                t,
+                Vec::<gix::ObjectId>::new(),
+            )
+            .unwrap()
+            .detach();
+        let board = GitRepo::open(&dir.join("board.git"), Limits::default()).unwrap();
+        let lib = GitRepo::open(&dir.join("lib.git"), Limits::default()).unwrap();
+        let commit = CommitId::new(c.to_hex().to_string()).unwrap();
+        let lib_id = CommitId::new(lib_commit.to_hex().to_string()).unwrap();
+
+        // Reported by the walk even though "lib" has no known extension.
+        let walk = board.walk(&commit, |_| false).unwrap();
+        assert_eq!(
+            walk.submodules,
+            [(RepoPath::new("ext/lib").unwrap(), lib_id.clone())]
+        );
+        // A path inside is located in the submodule.
+        let inside = RepoPath::new("ext/lib/core.vhd").unwrap();
+        assert_eq!(
+            board.gitlink(&commit, &inside).unwrap(),
+            Some((RepoPath::new("ext/lib").unwrap(), lib_id.clone()))
+        );
+        assert_eq!(
+            board
+                .gitlink(&commit, &RepoPath::new("ext").unwrap())
+                .unwrap(),
+            None
+        );
+        // Only the repository that has the commit matches it.
+        assert!(lib.has_commit(&lib_id));
+        assert!(!board.has_commit(&lib_id));
+        assert_eq!(
+            board
+                .submodule_urls(&commit)
+                .get("ext/lib")
+                .map(String::as_str),
+            Some("https://example.org/lib.git")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
