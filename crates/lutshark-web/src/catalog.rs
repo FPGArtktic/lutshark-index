@@ -230,6 +230,28 @@ impl Catalog {
     }
 }
 
+/// The Quartus projects of a commit's files (QSF and QIP read in the Tcl
+/// sandbox), restricted to files present in the commit.
+fn projects_of(files: &[lutshark_git::WalkedFile]) -> Vec<lutshark_model::Project> {
+    let present: std::collections::BTreeSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
+    let project_files: Vec<SourceFile> = files
+        .iter()
+        .filter(|f| {
+            matches!(
+                Language::from_path(&f.path),
+                Some(Language::Qsf | Language::Qip)
+            )
+        })
+        .filter_map(|f| {
+            Some(SourceFile {
+                path: f.path.clone(),
+                content: f.content.as_ref().ok()?.clone(),
+            })
+        })
+        .collect();
+    lutshark_tcl::projects(&project_files, &|p| present.contains(p))
+}
+
 /// Indexes one commit unless the store already has it. Returns whether
 /// anything was indexed.
 ///
@@ -260,6 +282,10 @@ pub fn index_commit(
         .walk(commit, |p| Language::from_path(p).is_some())
         .map_err(|e| e.to_string())?;
 
+    // Quartus projects from the QSF and QIP files (ADR-0014), so that the
+    // HDL frontends compile each project with its own files.
+    let projects = projects_of(&walk.files);
+
     let mut leftover = FrontendOutput::empty(indexer_info(), commit.clone());
     let mut taken: Vec<bool> = vec![false; walk.files.len()];
     let mut outputs = Vec::new();
@@ -281,7 +307,7 @@ pub fn index_commit(
             continue;
         }
         let input = FrontendInput {
-            projects: Vec::new(),
+            projects: projects.clone(),
             commit: commit.clone(),
             files,
         };

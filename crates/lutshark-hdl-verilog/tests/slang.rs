@@ -176,9 +176,10 @@ fn errors_make_a_file_partial() {
 }
 
 #[test]
-fn a_module_defined_twice_is_not_presented_as_resolved() {
+fn copies_in_different_projects_are_compiled_apart() {
     // Two board projects in one repository, each with its own fpga_core:
-    // slang keeps one definition, so the binding is not a fact.
+    // each board is compiled with its own copy, so the instance binds to
+    // the copy of its board.
     let out = index(&[
         (
             "example/a/fpga.v",
@@ -196,6 +197,42 @@ fn a_module_defined_twice_is_not_presented_as_resolved() {
         .iter()
         .find(|r| r.kind == ReferenceKind::Instantiation)
         .unwrap();
+    assert_eq!(inst.confidence, Confidence::Resolved);
+    let ReferenceTarget::Symbol { id } = &inst.target else {
+        panic!("{inst:?}")
+    };
+    assert!(id.as_str().contains("example/a/fpga.v"), "{id:?}");
+    let led = symbol(&out, "led", SymbolKind::Port);
+    assert_eq!(
+        refs(&out, led, ReferenceKind::Drive)[0].detail.as_deref(),
+        Some("driven by output port q of core")
+    );
+    for e in &out.coverage.entries {
+        assert_eq!(e.status, CoverageStatus::Indexed, "{e:?}");
+    }
+}
+
+#[test]
+fn copies_in_one_directory_stay_unresolved() {
+    // Two copies that no directory separates: slang keeps one, so the
+    // binding is not a fact.
+    let out = index(&[
+        (
+            "rtl/fpga.v",
+            b"module fpga_core(input c, output q); assign q = c; endmodule\n\
+              module fpga(input clk, output led); fpga_core core (.c(clk), .q(led)); endmodule\n"
+                .to_vec(),
+        ),
+        (
+            "rtl/fpga_core.v",
+            b"module fpga_core(input c, output q); assign q = ~c; endmodule\n".to_vec(),
+        ),
+    ]);
+    let inst = out
+        .references
+        .iter()
+        .find(|r| r.kind == ReferenceKind::Instantiation)
+        .unwrap();
     assert_eq!(inst.confidence, Confidence::Unresolved);
     assert!(
         inst.detail
@@ -205,10 +242,79 @@ fn a_module_defined_twice_is_not_presented_as_resolved() {
         "{inst:?}"
     );
     let led = symbol(&out, "led", SymbolKind::Port);
-    let pc = refs(&out, led, ReferenceKind::PortConnection);
-    assert!(
-        pc[0].detail.as_deref().unwrap().contains("not determined"),
-        "{pc:?}"
-    );
     assert_eq!(refs(&out, led, ReferenceKind::Drive).len(), 0);
+}
+
+#[test]
+fn quartus_projects_compile_their_own_files_and_macros() {
+    use lutshark_model::{Define, Project, ProjectSource};
+    // Both copies of core sit in one directory: only the project file
+    // lists tell them apart. Project a also defines a macro the code needs.
+    let files = [
+        (
+            "rtl/top_a.v",
+            b"module top_a(input c, output q); core u (.c(c), .q(q));\n\
+              `ifndef BOARD_A\n  wire missing_macro = undeclared;\n`endif\nendmodule\n"
+                .to_vec(),
+        ),
+        (
+            "rtl/core_a.v",
+            b"module core(input c, output q); assign q = c; endmodule\n".to_vec(),
+        ),
+        (
+            "rtl/core_b.v",
+            b"module core(input c, output q); assign q = ~c; endmodule\n".to_vec(),
+        ),
+    ];
+    let project = |qsf: &str, sources: &[&str], defines: Vec<Define>| Project {
+        file: RepoPath::new(qsf).unwrap(),
+        top: None,
+        sources: sources
+            .iter()
+            .map(|s| ProjectSource {
+                path: RepoPath::new(*s).unwrap(),
+                library: None,
+            })
+            .collect(),
+        include_dirs: Vec::new(),
+        defines,
+    };
+    let fe = VerilogFrontend::new();
+    let input = FrontendInput {
+        commit: CommitId::new("0123456789abcdef0123456789abcdef01234567").unwrap(),
+        files: files
+            .iter()
+            .map(|(p, c)| SourceFile {
+                path: RepoPath::new(*p).unwrap(),
+                content: c.clone(),
+            })
+            .collect(),
+        projects: vec![
+            project(
+                "a.qsf",
+                &["rtl/top_a.v", "rtl/core_a.v"],
+                vec![Define {
+                    name: "BOARD_A".to_owned(),
+                    value: None,
+                }],
+            ),
+            project("b.qsf", &["rtl/core_b.v"], Vec::new()),
+        ],
+    };
+    let out = fe.index(&input).unwrap();
+    assert_eq!(out.validate(&input), vec![]);
+    let inst = out
+        .references
+        .iter()
+        .find(|r| r.kind == ReferenceKind::Instantiation)
+        .unwrap();
+    assert_eq!(inst.confidence, Confidence::Resolved, "{inst:?}");
+    let ReferenceTarget::Symbol { id } = &inst.target else {
+        panic!("{inst:?}")
+    };
+    assert!(id.as_str().contains("rtl/core_a.v"), "{id:?}");
+    // The macro reached the code: no error from the `ifndef branch.
+    for e in &out.coverage.entries {
+        assert_eq!(e.status, CoverageStatus::Indexed, "{e:?}");
+    }
 }

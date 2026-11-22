@@ -46,7 +46,24 @@ pub(crate) struct Diagnostic {
     pub(crate) file: String,
     pub(crate) line: u32,
     pub(crate) message: String,
+    /// Files named by its notes ("previous definition here").
+    pub(crate) related: Vec<String>,
 }
+
+/// What one slang run compiles.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Group {
+    /// Compilation units; `None` means every source file of the input.
+    pub(crate) units: Option<std::collections::BTreeSet<String>>,
+    /// Include directories searched first (a project's `SEARCH_PATH`).
+    pub(crate) include_dirs: Vec<String>,
+    /// Macros (`-D`).
+    pub(crate) defines: Vec<lutshark_model::Define>,
+}
+
+/// Runs started by this process: part of the temporary directory name, so
+/// that runs started in the same nanosecond (threads) never collide.
+static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// A temporary directory removed on drop.
 struct TempDir(PathBuf);
@@ -62,7 +79,9 @@ fn temp_dir() -> Result<TempDir, FrontendError> {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let dir = std::env::temp_dir().join(format!("lutshark-slang-{}-{nanos}", std::process::id()));
+    let n = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir =
+        std::env::temp_dir().join(format!("lutshark-slang-{}-{nanos}-{n}", std::process::id()));
     std::fs::DirBuilder::new()
         .mode(0o700)
         .create(&dir)
@@ -83,10 +102,15 @@ pub(crate) fn is_binary(bytes: &[u8]) -> bool {
 /// Writes the Verilog/SystemVerilog files of `input` below `dir`, with a
 /// command file listing include directories and compilation units; returns
 /// the files left out as binary.
-fn write_sources(dir: &Path, input: &FrontendInput) -> Result<Vec<String>, FrontendError> {
+fn write_sources(
+    dir: &Path,
+    input: &FrontendInput,
+    group: &Group,
+) -> Result<Vec<String>, FrontendError> {
     let io = |what: &str, e: std::io::Error| FrontendError::Backend(format!("{what}: {e}"));
     let mut units = Vec::new();
     let mut include_dirs = std::collections::BTreeSet::new();
+    let mut unit_dirs = Vec::new();
     let mut binary = Vec::new();
     for f in &input.files {
         let lang = Language::from_path(&f.path);
@@ -112,13 +136,44 @@ fn write_sources(dir: &Path, input: &FrontendInput) -> Result<Vec<String>, Front
         let header = Path::new(f.path.as_str())
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("vh") || e.eq_ignore_ascii_case("svh"));
-        if !header {
+        let wanted = group
+            .units
+            .as_ref()
+            .is_none_or(|u| u.contains(f.path.as_str()));
+        if !header && wanted {
             units.push(f.path.to_string());
+            let d = f
+                .path
+                .as_str()
+                .rsplit_once('/')
+                .map_or(".", |(d, _)| d)
+                .to_owned();
+            if !unit_dirs.contains(&d) {
+                unit_dirs.push(d);
+            }
         }
     }
+    // The group's own directories first, so that a project's header wins
+    // over a header of the same name elsewhere in the repository.
     let mut cmd = String::new();
-    for d in &include_dirs {
+    let mut order: Vec<String> = group.include_dirs.clone();
+    for d in unit_dirs.into_iter().chain(include_dirs) {
+        if !order.contains(&d) {
+            order.push(d);
+        }
+    }
+    for d in &order {
         let _ = writeln!(cmd, "-I \"{d}\"");
+    }
+    for d in &group.defines {
+        match &d.value {
+            Some(v) => {
+                let _ = writeln!(cmd, "-D \"{}={v}\"", d.name);
+            }
+            None => {
+                let _ = writeln!(cmd, "-D \"{}\"", d.name);
+            }
+        }
     }
     for u in &units {
         let _ = writeln!(cmd, "\"{u}\"");
@@ -129,10 +184,14 @@ fn write_sources(dir: &Path, input: &FrontendInput) -> Result<Vec<String>, Front
 }
 
 /// Runs `slang` on the Verilog/SystemVerilog files of `input`.
-pub(crate) fn run(slang: &Path, input: &FrontendInput) -> Result<Run, FrontendError> {
+pub(crate) fn run(
+    slang: &Path,
+    input: &FrontendInput,
+    group: &Group,
+) -> Result<Run, FrontendError> {
     let io = |what: &str, e: std::io::Error| FrontendError::Backend(format!("{what}: {e}"));
     let dir = temp_dir()?;
-    let binary = write_sources(&dir.0, input)?;
+    let binary = write_sources(&dir.0, input, group)?;
     let mut child = Command::new(slang)
         .current_dir(&dir.0)
         .args([
@@ -213,11 +272,22 @@ fn diagnostics(v: &serde_json::Value) -> Vec<Diagnostic> {
             let _column = parts.next()?;
             let line = parts.next()?.parse().ok()?;
             let file = parts.next()?.to_owned();
+            let related = d
+                .get("notes")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|n| {
+                    let loc = n.get("location")?.as_str()?;
+                    Some(loc.rsplitn(3, ':').nth(2)?.to_owned())
+                })
+                .collect();
             Some(Diagnostic {
                 error: matches!(severity, "error" | "fatal"),
                 file,
                 line,
                 message: d.get("message")?.as_str()?.to_owned(),
+                related,
             })
         })
         .collect()

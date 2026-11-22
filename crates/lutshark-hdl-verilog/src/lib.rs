@@ -20,6 +20,8 @@
 #[cfg(feature = "slang")]
 mod convert;
 #[cfg(feature = "slang")]
+mod groups;
+#[cfg(feature = "slang")]
 mod slang;
 
 use std::path::{Path, PathBuf};
@@ -139,18 +141,42 @@ impl Frontend for VerilogFrontend {
     }
 }
 
+/// Names of modules slang reports as defined twice, with the files
+/// holding their copies.
+#[cfg(feature = "slang")]
+fn duplicates(
+    diagnostics: &[slang::Diagnostic],
+) -> std::collections::BTreeMap<String, std::collections::BTreeSet<String>> {
+    let mut out: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =
+        std::collections::BTreeMap::new();
+    for d in diagnostics {
+        let Some(name) = d
+            .message
+            .strip_prefix("duplicate definition of '")
+            .and_then(|r| r.split('\'').next())
+        else {
+            continue;
+        };
+        let files = out.entry(name.to_owned()).or_default();
+        files.insert(d.file.clone());
+        files.extend(d.related.iter().cloned());
+    }
+    out
+}
+
+/// Compiles the Verilog/SystemVerilog files of `input` per project and,
+/// for files no project lists, per root of duplicated modules (ADR-0014),
+/// and merges the results.
 #[cfg(feature = "slang")]
 fn index_with_slang(
     exe: &Path,
     info: FrontendInfo,
     input: &FrontendInput,
 ) -> Result<FrontendOutput, FrontendError> {
-    use lutshark_model::CoverageStatus;
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     let prov = info.provenance(&input.commit);
     let mut out = FrontendOutput::empty(info, input.commit.clone());
-    let run = slang::run(exe, input)?;
     let files: BTreeMap<String, (RepoPath, Language)> = input
         .files
         .iter()
@@ -160,52 +186,71 @@ fn index_with_slang(
                 .then(|| (f.path.to_string(), (f.path.clone(), lang)))
         })
         .collect();
-    // slang reports a module defined twice and keeps one definition; the
-    // instances of such a module are not bound to a known definition.
-    let duplicates: std::collections::BTreeSet<String> = run
-        .diagnostics
-        .iter()
-        .filter_map(|d| {
-            let rest = d.message.strip_prefix("duplicate definition of '")?;
-            rest.split('\'').next().map(str::to_owned)
-        })
+    let units: BTreeSet<String> = files
+        .keys()
+        .filter(|p| !groups::is_header(p))
+        .cloned()
         .collect();
-    let facts = convert::convert(&run.ast, &files, &duplicates, &prov)?;
-    out.symbols = facts.symbols;
-    out.references = facts.references;
 
-    let mut errors: BTreeMap<&str, Vec<&slang::Diagnostic>> = BTreeMap::new();
-    for d in run.diagnostics.iter().filter(|d| d.error) {
-        errors.entry(d.file.as_str()).or_default().push(d);
-    }
-    for f in &input.files {
-        let lang = Language::from_path(&f.path);
-        let status = if !files.contains_key(f.path.as_str()) {
-            CoverageStatus::Skipped {
-                reason: "not a Verilog or SystemVerilog file".to_owned(),
-            }
-        } else if run.binary.iter().any(|b| b == f.path.as_str()) {
-            CoverageStatus::Skipped {
-                reason: "binary or encrypted content (for example encrypted IP), not analysed"
-                    .to_owned(),
-            }
-        } else if let Some(list) = errors.get(f.path.as_str()) {
-            let mut list = list.clone();
-            list.sort_by_key(|d| d.line);
-            CoverageStatus::Partial {
-                reason: format!(
-                    "{} slang error{}, the first at line {}: {}",
-                    list.len(),
-                    if list.len() == 1 { "" } else { "s" },
-                    list[0].line,
-                    list[0].message
-                ),
+    let (project_groups, rest) = groups::by_project(&input.projects, &units);
+    let mut runs = Vec::new();
+    if !rest.is_empty() || project_groups.is_empty() {
+        let all = slang::Group {
+            units: Some(rest.clone()),
+            ..slang::Group::default()
+        };
+        let first = slang::run(exe, input, &all)?;
+        let copies = duplicates(&first.diagnostics);
+        let split = groups::split_by_duplicates(&rest, &copies);
+        if split.len() > 1 {
+            for units in split {
+                let g = slang::Group {
+                    units: Some(units),
+                    ..slang::Group::default()
+                };
+                runs.push(slang::run(exe, input, &g)?);
             }
         } else {
-            CoverageStatus::Indexed
-        };
-        out.coverage.record(f.path.clone(), lang, status);
+            runs.push(first);
+        }
     }
+    for g in &project_groups {
+        runs.push(slang::run(exe, input, g)?);
+    }
+
+    let mut ids = BTreeSet::new();
+    let mut refs = BTreeSet::new();
+    let mut errors: BTreeMap<String, BTreeSet<(u32, String)>> = BTreeMap::new();
+    let mut binary: BTreeSet<String> = BTreeSet::new();
+    for run in &runs {
+        let dups: BTreeSet<String> = duplicates(&run.diagnostics).into_keys().collect();
+        let facts = convert::convert(&run.ast, &files, &dups, &prov)?;
+        for s in facts.symbols {
+            if ids.insert(s.id.clone()) {
+                out.symbols.push(s);
+            }
+        }
+        for r in facts.references {
+            let key = (
+                r.location.path.to_string(),
+                r.location.start.line(),
+                r.location.start.column(),
+                format!("{:?}", r.target),
+                format!("{:?}", r.kind),
+            );
+            if refs.insert(key) {
+                out.references.push(r);
+            }
+        }
+        for d in run.diagnostics.iter().filter(|d| d.error) {
+            errors
+                .entry(d.file.clone())
+                .or_default()
+                .insert((d.line, d.message.clone()));
+        }
+        binary.extend(run.binary.iter().cloned());
+    }
+    coverage(input, &files, &errors, &binary, &mut out);
     let at = |l: &lutshark_model::Location| (l.path.to_string(), l.start.line(), l.start.column());
     out.symbols
         .sort_by(|a, b| (at(&a.location), &a.id).cmp(&(at(&b.location), &b.id)));
@@ -217,6 +262,45 @@ fn index_with_slang(
         )
     });
     Ok(out)
+}
+
+/// Coverage: skipped (not Verilog, binary), partial (slang errors) or
+/// indexed.
+#[cfg(feature = "slang")]
+fn coverage(
+    input: &FrontendInput,
+    files: &std::collections::BTreeMap<String, (RepoPath, Language)>,
+    errors: &std::collections::BTreeMap<String, std::collections::BTreeSet<(u32, String)>>,
+    binary: &std::collections::BTreeSet<String>,
+    out: &mut FrontendOutput,
+) {
+    use lutshark_model::CoverageStatus;
+    for f in &input.files {
+        let lang = Language::from_path(&f.path);
+        let status = if !files.contains_key(f.path.as_str()) {
+            CoverageStatus::Skipped {
+                reason: "not a Verilog or SystemVerilog file".to_owned(),
+            }
+        } else if binary.contains(f.path.as_str()) {
+            CoverageStatus::Skipped {
+                reason: "binary or encrypted content (for example encrypted IP), not analysed"
+                    .to_owned(),
+            }
+        } else if let Some(list) = errors.get(f.path.as_str())
+            && let Some((line, message)) = list.first()
+        {
+            CoverageStatus::Partial {
+                reason: format!(
+                    "{} slang error{}, the first at line {line}: {message}",
+                    list.len(),
+                    if list.len() == 1 { "" } else { "s" },
+                ),
+            }
+        } else {
+            CoverageStatus::Indexed
+        };
+        out.coverage.record(f.path.clone(), lang, status);
+    }
 }
 
 #[cfg(test)]
