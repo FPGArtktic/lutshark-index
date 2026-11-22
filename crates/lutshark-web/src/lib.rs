@@ -203,6 +203,14 @@ impl AppState {
         self
     }
 
+    /// Uses `frontends` instead of [`default_frontends`] (tests that must
+    /// not depend on the tools installed on the machine).
+    #[must_use]
+    pub fn with_frontends(mut self, frontends: Vec<Arc<dyn Frontend>>) -> Self {
+        self.frontends = Arc::new(frontends);
+        self
+    }
+
     /// Uses `review` for review comments.
     #[must_use]
     pub fn with_review(mut self, review: Arc<dyn ReviewStore>) -> Self {
@@ -224,16 +232,16 @@ impl AppState {
 pub fn default_frontends() -> Vec<Arc<dyn Frontend>> {
     // Each file goes to the first frontend that accepts it: Quartus Tcl
     // files to the sandbox, Platform Designer systems to the XML reader,
-    // VHDL to the VHDL frontend (it accepts nothing when its standard
-    // libraries are missing), other HDL, C/C++ and other Tcl to the
-    // lexical index. The Verilog frontend goes before the lexical one once
-    // it has a backend (ADR-0003).
+    // VHDL to the VHDL frontend and Verilog/SystemVerilog to slang (each
+    // accepts nothing when its libraries or binary are missing), the rest
+    // (and HDL without a semantic frontend), C/C++ and other Tcl to the
+    // lexical index.
     vec![
         Arc::new(lutshark_tcl::TclFrontend::new()),
         Arc::new(lutshark_qsys::QsysFrontend::new()),
         Arc::new(lutshark_hdl_vhdl::VhdlFrontend::new()),
-        Arc::new(lutshark_lexical::LexicalFrontend::new()),
         Arc::new(lutshark_hdl_verilog::VerilogFrontend::new()),
+        Arc::new(lutshark_lexical::LexicalFrontend::new()),
     ]
 }
 

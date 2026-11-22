@@ -30,7 +30,7 @@ use lutshark_model::{
 };
 
 /// Frontends the server runs isolated.
-pub const ISOLATED: &[&str] = &[lutshark_hdl_vhdl::NAME];
+pub const ISOLATED: &[&str] = &[lutshark_hdl_vhdl::NAME, lutshark_hdl_verilog::NAME];
 
 /// Address space of the helper (bytes).
 pub const ADDRESS_SPACE: u64 = 3 << 30;

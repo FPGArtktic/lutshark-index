@@ -370,9 +370,21 @@ fn components(outputs: &mut [FrontendOutput], s: &Symbols) {
 
 /// Steps 5 and 6: the generated system module and its ports in the HDL.
 fn hdl(outputs: &mut [FrontendOutput], s: &Symbols) {
-    let lexical = lutshark_lexical::NAME;
+    // The lexical index and the semantic HDL frontends all leave an
+    // instance of a generated system module unresolved.
+    let hdl_frontend = |name: &str| {
+        [
+            lutshark_lexical::NAME,
+            lutshark_hdl_verilog::NAME,
+            lutshark_hdl_vhdl::NAME,
+        ]
+        .contains(&name)
+    };
     let mut instantiated: BTreeMap<RepoPath, BTreeSet<SymbolId>> = BTreeMap::new();
-    for o in outputs.iter_mut().filter(|o| o.frontend.name == lexical) {
+    for o in outputs
+        .iter_mut()
+        .filter(|o| hdl_frontend(&o.frontend.name))
+    {
         for r in &mut o.references {
             let ReferenceTarget::Unresolved { name } = &r.target else {
                 continue;
@@ -397,12 +409,21 @@ fn hdl(outputs: &mut [FrontendOutput], s: &Symbols) {
             }
         }
     }
-    for o in outputs.iter_mut().filter(|o| o.frontend.name == lexical) {
+    for o in outputs
+        .iter_mut()
+        .filter(|o| hdl_frontend(&o.frontend.name))
+    {
         for r in &mut o.references {
             let ReferenceTarget::Unresolved { name } = &r.target else {
                 continue;
             };
-            if r.kind != ReferenceKind::Use || r.detail.as_deref() != Some("no declaration found") {
+            // A name the lexical index found no declaration for, or a port
+            // of a module slang does not have (the generated system).
+            let unknown_port = r
+                .detail
+                .as_deref()
+                .is_some_and(|d| d == "no declaration found" || d.starts_with("port of module "));
+            if r.kind != ReferenceKind::Use || !unknown_port {
                 continue;
             }
             let Some(systems) = instantiated.get(&r.location.path) else {

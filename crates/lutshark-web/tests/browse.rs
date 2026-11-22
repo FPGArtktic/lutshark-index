@@ -16,6 +16,7 @@ use axum::http::{Request, StatusCode, header};
 use gix::objs::tree::{Entry, EntryKind as K};
 use http_body_util::BodyExt;
 use lutshark_auth::{AuthConfig, Role};
+use lutshark_model::Frontend;
 use lutshark_store::{IndexStore, MemoryStore};
 use lutshark_web::catalog::ReposConfig;
 use lutshark_web::{AppState, Config, router};
@@ -161,7 +162,21 @@ fn state(tag: &str, role: Role) -> (AppState, Arc<dyn IndexStore>) {
     };
     config.validate().unwrap();
     let store: Arc<dyn IndexStore> = Arc::new(MemoryStore::new());
-    let state = AppState::new(&config, store.clone()).unwrap();
+    // The expectations below are those of the lexical index for Verilog;
+    // they must not depend on whether slang is installed here.
+    let frontends: Vec<Arc<dyn Frontend>> = lutshark_web::default_frontends()
+        .into_iter()
+        .map(|f| {
+            if f.info().name == lutshark_hdl_verilog::NAME {
+                Arc::new(lutshark_hdl_verilog::VerilogFrontend::default()) as Arc<dyn Frontend>
+            } else {
+                f
+            }
+        })
+        .collect();
+    let state = AppState::new(&config, store.clone())
+        .unwrap()
+        .with_frontends(frontends);
     let report = state.scan_repos(config.repos.as_ref().unwrap());
     assert_eq!(report.indexed, 2, "latest and v1.0 are indexed");
     assert_eq!(report.skipped.len(), 1, "not-a-repo is reported");

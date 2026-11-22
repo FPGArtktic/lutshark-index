@@ -92,3 +92,28 @@ fn encrypted_files_are_skipped_not_analysed() {
     assert!(reason.contains("encrypted"), "{reason}");
     assert_eq!(out.coverage.entries[1].status, CoverageStatus::Indexed);
 }
+
+#[test]
+fn verilog_runs_through_the_helper_with_slang() {
+    let fe = lutshark_hdl_verilog::VerilogFrontend::new();
+    assert!(fe.available(), "slang not found: set LUTSHARK_SLANG");
+    let input = input(&[(
+        "rtl/top.v",
+        b"module sub(input a, output y); assign y = a; endmodule\n\
+          module top(input x, output z); sub u (.a(x), .y(z)); endmodule\n",
+    )]);
+    let here = fe.index(&input).unwrap();
+    let there = IsolatedFrontend::new(
+        Arc::new(fe),
+        Path::new(env!("CARGO_BIN_EXE_lutshark")).to_path_buf(),
+    )
+    .index(&input)
+    .unwrap();
+    assert_eq!(there, here);
+    assert!(
+        there
+            .references
+            .iter()
+            .any(|r| r.detail.as_deref() == Some("driven by output port y of u"))
+    );
+}

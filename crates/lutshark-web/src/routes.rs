@@ -983,12 +983,13 @@ fn frontend_role(name: &str) -> &'static str {
              VHDL scoping, drivers, readers and port connections told apart"
         }
         lutshark_lexical::NAME => {
-            "Verilog/SystemVerilog, C/C++ and other Tcl (and VHDL if the VHDL libraries are \
-             missing): declarations and name matches (heuristic links only)"
+            "C/C++ and other Tcl, and HDL whose semantic frontend is not available: \
+             declarations and name matches (heuristic links only)"
         }
         lutshark_hdl_verilog::NAME => {
-            "Semantic Verilog frontend, not implemented yet (ADR-0003): reports its files as \
-             skipped; the lexical index covers them"
+            "Verilog/SystemVerilog, compiled and elaborated by slang: names resolved, drivers, \
+             readers and port connections told apart (without slang the lexical index covers \
+             them)"
         }
         _ => "",
     }

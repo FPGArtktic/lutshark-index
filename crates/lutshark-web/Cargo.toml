@@ -20,7 +20,7 @@ path = "src/main.rs"
 [dependencies]
 lutshark-auth.workspace = true
 lutshark-git.workspace = true
-lutshark-hdl-verilog.workspace = true
+lutshark-hdl-verilog = { workspace = true, features = ["slang"] }
 lutshark-hdl-vhdl.workspace = true
 lutshark-lexical.workspace = true
 lutshark-tcl.workspace = true
