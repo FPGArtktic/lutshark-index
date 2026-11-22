@@ -383,6 +383,17 @@ form.version .btn { height: 34px; padding: 0 14px; }
 }
 .btn.ghost:hover { background: var(--accent-soft); text-decoration: none; }
 
+/* Toolbar groups: version choice, and the pages about this version. */
+.tgroup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.subbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: -4px; }
+.subbar .subtitle { margin: 0; }
+.btn-group { display: inline-flex; flex-wrap: wrap; }
+.btn-group .btn.ghost { height: 34px; padding: 0 14px; border-radius: 0; font-size: .9rem; }
+.btn-group .btn.ghost + .btn.ghost { margin-left: -1px; }
+.btn-group .btn.ghost:first-child { border-radius: 8px 0 0 8px; }
+.btn-group .btn.ghost:last-child { border-radius: 0 8px 8px 0; }
+.btn-group .btn.ghost:only-child { border-radius: 8px; }
+
 .list.files li { padding-top: 6px; padding-bottom: 6px; }
 .list.files .tile { width: 30px; height: 30px; }
 .list.files .tile .ico { width: 18px; height: 18px; }

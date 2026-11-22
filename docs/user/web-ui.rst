@@ -55,8 +55,9 @@ Open a project to browse its files, like in Bootlin Elixir. A directory's
    :alt: Directory listing of demo-blinky with language and size badges
    :width: 100%
 
-   A directory with the version selector, *Compare* and *Coverage of this
-   version*.
+   A directory: the version selector and *Compare* at the top right; next
+   to the commit, the pages about this version (*Index completeness*,
+   comments, report) for the roles that may see them.
 
 Files are shown with line numbers and syntax colouring for
 Verilog/SystemVerilog, VHDL, the Tcl-based Quartus files (SDC, QSF, QIP,
@@ -421,8 +422,8 @@ Coverage
 
 The *Index completeness* page in the sidebar (``auditor`` and ``admin``) lists the
 ``latest`` version of every project with the number of files per status;
-a project opens its full report. In a project, *Index completeness of this version*
-opens the report of the version you are looking at: every file of that
+a project opens its full report. In a project, *Index completeness* next to
+the commit line opens the report of the version you are looking at: every file of that
 commit with its reason, most urgent first: *failed*, *incomplete* (parts not
 understood), *skipped*, *lexical only* (by design, see
 :doc:`concepts`) and *indexed*. Each count tile filters the list to its

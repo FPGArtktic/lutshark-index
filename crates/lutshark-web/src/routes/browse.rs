@@ -846,7 +846,8 @@ fn render(
     );
     let coverage = if principal.can(Permission::ViewCoverage) {
         format!(
-            "<a class=\"btn ghost\" href=\"/coverage?project={}&amp;commit={}\">Index completeness of this version</a>",
+            "<a class=\"btn ghost\" href=\"/coverage?project={}&amp;commit={}\" \
+             title=\"Index completeness of this version\">Index completeness</a>",
             escape(&url_encode(&info.name)),
             escape(v.commit.as_str())
         )
@@ -865,9 +866,19 @@ fn render(
     } else {
         String::new()
     };
+    // Two groups: choosing the version (top right), and the pages about
+    // this version and its review (next to the commit they refer to).
+    let related = format!("{coverage}{comments}");
+    let related = if related.is_empty() {
+        related
+    } else {
+        format!("<nav class=\"btn-group\" aria-label=\"About this version\">{related}</nav>")
+    };
     let body = format!(
-        "<div class=\"toolbar\"><h1 class=\"crumbs\">{crumbs}</h1>{panel}{compare}{coverage}{comments}</div>\
-         <p class=\"subtitle\">Commit <code>{commit}</code> &middot; {date}</p>{content}",
+        "<div class=\"toolbar\"><h1 class=\"crumbs\">{crumbs}</h1>\
+         <div class=\"tgroup\">{panel}{compare}</div></div>\
+         <div class=\"subbar\"><p class=\"subtitle\">Commit <code>{commit}</code> &middot; {date}</p>{related}</div>\
+         {content}",
         commit = escape(v.commit.as_str()),
         date = date(v.time),
     );
