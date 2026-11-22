@@ -160,7 +160,17 @@ fn index_with_slang(
                 .then(|| (f.path.to_string(), (f.path.clone(), lang)))
         })
         .collect();
-    let facts = convert::convert(&run.ast, &files, &prov)?;
+    // slang reports a module defined twice and keeps one definition; the
+    // instances of such a module are not bound to a known definition.
+    let duplicates: std::collections::BTreeSet<String> = run
+        .diagnostics
+        .iter()
+        .filter_map(|d| {
+            let rest = d.message.strip_prefix("duplicate definition of '")?;
+            rest.split('\'').next().map(str::to_owned)
+        })
+        .collect();
+    let facts = convert::convert(&run.ast, &files, &duplicates, &prov)?;
     out.symbols = facts.symbols;
     out.references = facts.references;
 

@@ -80,6 +80,12 @@ fn declarations_come_once_with_their_module() {
     symbol(&out, "count", SymbolKind::Net);
     symbol(&out, "state", SymbolKind::Variable);
     symbol(&out, "u_cnt", SymbolKind::Instance);
+    // A top-level module is no instance of itself.
+    assert!(
+        !out.symbols
+            .iter()
+            .any(|s| s.kind == SymbolKind::Instance && s.name == "top")
+    );
     // An ANSI port is one symbol, not a port and a net.
     assert!(
         !out.symbols
@@ -166,4 +172,42 @@ fn errors_make_a_file_partial() {
         "{:?}",
         out.coverage.entries[0].status
     );
+}
+
+#[test]
+fn a_module_defined_twice_is_not_presented_as_resolved() {
+    // Two board projects in one repository, each with its own fpga_core:
+    // slang keeps one definition, so the binding is not a fact.
+    let out = index(&[
+        (
+            "example/a/fpga.v",
+            b"module fpga_core(input c, output q); assign q = c; endmodule\n\
+              module fpga(input clk, output led); fpga_core core (.c(clk), .q(led)); endmodule\n"
+                .to_vec(),
+        ),
+        (
+            "example/b/fpga_core.v",
+            b"module fpga_core(input c, output q); assign q = ~c; endmodule\n".to_vec(),
+        ),
+    ]);
+    let inst = out
+        .references
+        .iter()
+        .find(|r| r.kind == ReferenceKind::Instantiation)
+        .unwrap();
+    assert_eq!(inst.confidence, Confidence::Unresolved);
+    assert!(
+        inst.detail
+            .as_deref()
+            .unwrap()
+            .contains("defined more than once"),
+        "{inst:?}"
+    );
+    let led = symbol(&out, "led", SymbolKind::Port);
+    let pc = refs(&out, led, ReferenceKind::PortConnection);
+    assert!(
+        pc[0].detail.as_deref().unwrap().contains("not determined"),
+        "{pc:?}"
+    );
+    assert_eq!(refs(&out, led, ReferenceKind::Drive).len(), 0);
 }

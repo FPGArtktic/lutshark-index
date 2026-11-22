@@ -56,8 +56,11 @@ struct Ctx<'a> {
     definitions: HashMap<(String, String), Key>,
     /// Positions of drive targets and port actuals: (file, line, column).
     drives: BTreeSet<(String, u32, u32)>,
-    /// Port actual -> (direction, port name, instance name).
-    actuals: HashMap<(String, u32, u32), (String, String, String)>,
+    /// Port actual -> (direction, port name, instance name, module name).
+    actuals: HashMap<Pos, (String, String, String, String)>,
+    /// Modules defined more than once in the commit: slang binds their
+    /// instances to one definition arbitrarily.
+    duplicates: &'a BTreeSet<String>,
     /// Instantiations: position, module key or unresolved name, detail.
     instances: Vec<Inst>,
     /// Ports of unknown modules: position of the connection, port name,
@@ -210,7 +213,10 @@ impl Ctx<'_> {
             return;
         };
         let name = s(v, "name").unwrap_or("").to_owned();
-        if let Some(key) = self.key(SymbolKind::Instance, v) {
+        // A top-level module is elaborated as an instance of itself at its
+        // own definition: no instance statement, nothing to declare or link.
+        let top = module.is_none();
+        if !top && let Some(key) = self.key(SymbolKind::Instance, v) {
             self.declare(key, module.cloned(), None);
         }
         let body = v.get("body");
@@ -222,8 +228,9 @@ impl Ctx<'_> {
         });
         // Definitions are walked before instances: they come first in the
         // AST; a definition outside the repository leaves it unresolved.
-        let target = def.ok_or_else(|| body.and_then(|b| s(b, "name")).unwrap_or("").to_owned());
-        if self.files.contains_key(&pos.0) {
+        let module_name = body.and_then(|b| s(b, "name")).unwrap_or("").to_owned();
+        let target = def.ok_or_else(|| module_name.clone());
+        if !top && self.files.contains_key(&pos.0) {
             self.instances
                 .push((pos, target, format!("instance {name}")));
         }
@@ -242,7 +249,8 @@ impl Ctx<'_> {
                 if direction == "Out" {
                     self.drives.insert(p.clone());
                 }
-                self.actuals.insert(p, (direction, port_name, name.clone()));
+                self.actuals
+                    .insert(p, (direction, port_name, name.clone(), module_name.clone()));
             }
         }
     }
@@ -273,8 +281,10 @@ impl Ctx<'_> {
                     .push((p, port.to_owned(), def.to_owned()));
             }
             if let Some(p) = base_name(expr) {
-                self.actuals
-                    .insert(p, (String::new(), port.to_owned(), name.clone()));
+                self.actuals.insert(
+                    p,
+                    (String::new(), port.to_owned(), name.clone(), def.to_owned()),
+                );
             }
         }
     }
@@ -357,10 +367,12 @@ fn location(path: &RepoPath, line: u32, col: u32) -> Result<Location, FrontendEr
 pub(crate) fn convert(
     ast: &Value,
     files: &BTreeMap<String, (RepoPath, Language)>,
+    duplicates: &BTreeSet<String>,
     prov: &Provenance,
 ) -> Result<Facts, FrontendError> {
     let mut ctx = Ctx {
         files,
+        duplicates,
         by_addr: HashMap::new(),
         decls: Vec::new(),
         seen: BTreeSet::new(),
@@ -408,7 +420,14 @@ pub(crate) fn convert(
 /// Kind and detail of a resolved use at `pos`.
 fn classify(ctx: &Ctx<'_>, pos: &Pos) -> (ReferenceKind, Option<String>) {
     match ctx.actuals.get(pos) {
-        Some((dir, port, inst)) => match dir.as_str() {
+        Some((_, port, inst, module)) if ctx.duplicates.contains(module) => (
+            ReferenceKind::PortConnection,
+            Some(format!(
+                "connected to port {port} of {inst}; module {module} is defined more than once \
+                 in this commit, so the port direction is not determined"
+            )),
+        ),
+        Some((dir, port, inst, _)) => match dir.as_str() {
             "Out" => (
                 ReferenceKind::Drive,
                 Some(format!("driven by output port {port} of {inst}")),
@@ -495,17 +514,30 @@ fn references(
         )?;
     }
     for (pos, target, detail) in &ctx.instances {
-        let (target, confidence) = match target {
+        let (target, confidence, detail) = match target {
+            Ok(key) if ctx.duplicates.contains(&key.4) => (
+                ReferenceTarget::Unresolved {
+                    name: key.4.clone(),
+                },
+                Confidence::Unresolved,
+                format!(
+                    "{detail}: module {} is defined more than once in this commit (several \
+                     projects?); which definition this instance uses is not determined",
+                    key.4
+                ),
+            ),
             Ok(key) => match ids.get(key) {
                 Some(id) => (
                     ReferenceTarget::Symbol { id: id.clone() },
                     Confidence::Resolved,
+                    detail.clone(),
                 ),
                 None => continue,
             },
             Err(name) => (
                 ReferenceTarget::Unresolved { name: name.clone() },
                 Confidence::Unresolved,
+                detail.clone(),
             ),
         };
         push(
@@ -514,7 +546,7 @@ fn references(
             ReferenceKind::Instantiation,
             target,
             confidence,
-            Some(detail.clone()),
+            Some(detail),
         )?;
     }
     // The port names of a module slang does not have: unresolved, so that

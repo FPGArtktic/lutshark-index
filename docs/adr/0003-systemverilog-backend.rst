@@ -76,6 +76,15 @@ Conversion
    Designer passes can link them (a generated system module, a VHDL
    entity). A file with slang errors is ``partial`` with the first error;
    binary files (encrypted IP) are skipped.
+Several projects in one repository
+   All files of a commit are compiled together. A repository with several
+   Quartus projects often defines the same module once per project
+   (``fpga``, ``fpga_core`` per board); slang reports the duplicate and
+   keeps one definition. Instances of such a module are therefore
+   ``unresolved`` with that reason, and their port connections are port
+   connections without a claimed direction, never a binding that slang
+   chose arbitrarily. Compiling each Quartus project with its own file
+   list (from the QSF) is the planned improvement.
 
 Consequences
 ------------
