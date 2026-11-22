@@ -29,6 +29,7 @@ mod commands;
 mod frontend;
 mod interp;
 mod policy;
+mod projects;
 
 pub use commands::{CORE_SAFE_COMMANDS, Dialect, SUBSTITUTE_COMMANDS, SubstituteCommand};
 pub use frontend::{
@@ -36,6 +37,7 @@ pub use frontend::{
     clock_declared, clock_refs, dialect, evaluate_file, location_pin, objects, render,
 };
 pub use policy::{MAX_MEMORY_LIMIT_BYTES, MAX_TIME_LIMIT, PolicyViolation, SandboxPolicy};
+pub use projects::projects;
 
 use lutshark_model::{Location, RepoPath};
 use thiserror::Error;

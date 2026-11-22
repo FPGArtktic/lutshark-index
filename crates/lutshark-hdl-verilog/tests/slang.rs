@@ -25,6 +25,7 @@ fn index(files: &[(&str, Vec<u8>)]) -> FrontendOutput {
     let fe = VerilogFrontend::new();
     assert!(fe.available(), "slang not found: set LUTSHARK_SLANG");
     let input = FrontendInput {
+        projects: Vec::new(),
         commit: CommitId::new("0123456789abcdef0123456789abcdef01234567").unwrap(),
         files: files
             .iter()

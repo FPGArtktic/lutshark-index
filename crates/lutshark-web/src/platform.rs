@@ -545,6 +545,7 @@ mod tests {
             }
             if !mine.is_empty() {
                 let input = FrontendInput {
+                    projects: Vec::new(),
                     commit: commit.clone(),
                     files: mine,
                 };
@@ -616,7 +617,7 @@ mod tests {
     #[test]
     fn pro_instances_link_to_the_ip_file_the_system_names() {
         let commit = CommitId::new("0123456789abcdef0123456789abcdef01234567").unwrap();
-        let input = FrontendInput {
+        let input = FrontendInput { projects: Vec::new(),
             commit,
             files: vec![
                 SourceFile {

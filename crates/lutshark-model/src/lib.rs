@@ -28,6 +28,7 @@ mod error;
 mod frontend;
 mod language;
 mod location;
+mod project;
 mod provenance;
 mod reference;
 mod symbol;
@@ -41,6 +42,7 @@ pub use frontend::{
 };
 pub use language::Language;
 pub use location::{Location, Position, RepoPath};
+pub use project::{Define, Project, ProjectSource};
 pub use provenance::{CommitId, Provenance};
 pub use reference::{Reference, ReferenceKind, ReferenceTarget};
 pub use symbol::{Symbol, SymbolId, SymbolKind};

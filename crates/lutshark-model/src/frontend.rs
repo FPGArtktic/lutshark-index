@@ -66,6 +66,23 @@ pub struct FrontendInput {
     pub commit: CommitId,
     /// Files to index. Each must appear in the coverage report.
     pub files: Vec<SourceFile>,
+    /// Build projects of the commit (from its project files), so that HDL
+    /// frontends can compile each project on its own; may name files that
+    /// are not in [`Self::files`]. Empty if the commit has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<crate::Project>,
+}
+
+impl FrontendInput {
+    /// An input without project information.
+    #[must_use]
+    pub fn new(commit: CommitId, files: Vec<SourceFile>) -> Self {
+        Self {
+            commit,
+            files,
+            projects: Vec::new(),
+        }
+    }
 }
 
 /// Result of one indexing run of one frontend.
@@ -281,6 +298,7 @@ mod tests {
 
     fn input(paths: &[&str]) -> FrontendInput {
         FrontendInput {
+            projects: Vec::new(),
             commit: commit(),
             files: paths
                 .iter()

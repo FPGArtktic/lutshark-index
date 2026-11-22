@@ -281,6 +281,7 @@ pub fn index_commit(
             continue;
         }
         let input = FrontendInput {
+            projects: Vec::new(),
             commit: commit.clone(),
             files,
         };

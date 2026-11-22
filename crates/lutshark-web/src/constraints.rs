@@ -291,6 +291,7 @@ mod tests {
             }
             if !mine.is_empty() {
                 let input = FrontendInput {
+                    projects: Vec::new(),
                     commit: commit.clone(),
                     files: mine,
                 };

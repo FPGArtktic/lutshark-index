@@ -398,6 +398,7 @@ mod tests {
 
     fn input(files: &[(&str, &str)]) -> FrontendInput {
         FrontendInput {
+            projects: Vec::new(),
             commit: CommitId::new("0123456789abcdef0123456789abcdef01234567").unwrap(),
             files: files
                 .iter()
@@ -469,6 +470,7 @@ mod c_tests {
     #[test]
     fn c_calls_link_to_c_definitions_only() {
         let input = FrontendInput {
+            projects: Vec::new(),
             commit: CommitId::new("0123456789abcdef0123456789abcdef01234567").unwrap(),
             files: [
                 ("sw/uart.c", "int uart_init(int baud) { return baud; }\n"),

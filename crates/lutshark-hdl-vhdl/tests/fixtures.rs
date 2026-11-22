@@ -20,6 +20,7 @@ fn fixture(name: &str) -> Vec<u8> {
 
 fn input(files: &[(&str, Vec<u8>)]) -> FrontendInput {
     FrontendInput {
+        projects: Vec::new(),
         commit: CommitId::new("0123456789abcdef0123456789abcdef01234567").unwrap(),
         files: files
             .iter()
