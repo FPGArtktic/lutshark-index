@@ -630,7 +630,12 @@ fn render_results(state: &AppState, params: &SearchParams) -> String {
             "{}{waiting}",
             empty_state(
                 icon::SEARCH,
-                &format!("No symbol matches \"{}\".", params.q),
+                &format!(
+                    "No declaration matches \"{}\". Search covers declarations (ports, nets, \
+                     modules, entities, clocks, Platform Designer systems and interfaces); pin \
+                     locations and file names are not searchable yet.",
+                    params.q
+                ),
             )
         );
     }

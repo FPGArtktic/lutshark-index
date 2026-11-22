@@ -212,7 +212,7 @@ fn top_bar(chrome: &Chrome<'_>) -> String {
         let _ = write!(
             search,
             "<form class=\"search\" method=\"get\" action=\"/\" role=\"search\">{icon}\
-             <input name=\"q\" value=\"{q}\" placeholder=\"Search ports, nets, modules...\" \
+             <input name=\"q\" value=\"{q}\" placeholder=\"Search declarations: ports, nets, modules, entities, clocks\u{2026}\" \
              aria-label=\"Search symbols\" autocomplete=\"off\"></form>",
             icon = svg(icon::SEARCH),
             q = escape(chrome.query),
