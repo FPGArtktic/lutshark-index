@@ -17,12 +17,13 @@ of the `vhdl_lang` crate this frontend uses.
 | `std/` | `std` (`standard`, `textio`, `env`) | MPL-2.0, `std/LICENSE-MPL-2.0` | rust_hdl, declarations as defined by IEEE 1076-2008 |
 | `ieee2008/` | `ieee` | Apache-2.0, `ieee2008/LICENSE-APACHE-2.0` | IEEE P1076 working group packages (see `ieee2008/README.ieee`) |
 
-Not included, although rust_hdl ships them:
+Not included, although rust_hdl ships them. Packages whose licence is
+not compatible with AGPL-3.0 and the commercial licence are never
+shipped (owner decision, 2026-11-22):
 
 * `synopsys/` (`std_logic_arith`, `std_logic_unsigned`, `std_logic_signed`,
   `std_logic_misc`): Synopsys copyright with its own permission notice,
-  not one of the licences allowed in `deny.toml`. Using it needs an ADR.
-  Designs that `use ieee.std_logic_unsigned.all` get unresolved
+  not one of the licences allowed in `deny.toml`. Designs that `use ieee.std_logic_unsigned.all` get unresolved
   references for those names, reported in the index, never hidden.
 * `vital2000/`: IEEE 1076.4 packages without a licence statement in the
   files.

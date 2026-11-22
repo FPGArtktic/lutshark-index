@@ -46,8 +46,10 @@ Libraries
    the files belong to lutshark, never to the repository, which still
    reaches the analyser from memory only. The Synopsys packages
    (``std_logic_arith``, ``std_logic_unsigned``) carry a permission notice
-   that is not on the allow-list and are not shipped; names from them are
-   unresolved until an ADR decides otherwise.
+   that is not on the allow-list, the VITAL packages no licence statement;
+   neither is shipped, and names from them are unresolved. The owner
+   decided (2026-11-22) that packages with incompatible licences are not
+   shipped at all.
 Library mapping
    Every repository file goes into ``work``. Designs that map files into
    other libraries get unresolved references for those library names,

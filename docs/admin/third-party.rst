@@ -74,8 +74,9 @@ linked into the binary; the image installs them read-only in
 rust_hdl also ships the Synopsys packages (``std_logic_arith``,
 ``std_logic_unsigned``, ...) under a Synopsys permission notice that is
 not on the licence allow-list, and the VITAL packages without a licence
-statement. Neither is included; names from them stay unresolved in the
-index.
+statement. Neither is included (packages with licences incompatible
+with AGPL-3.0 and the commercial licence are never shipped); names from
+them stay unresolved in the index.
 
 External programs
 -----------------

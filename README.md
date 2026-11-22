@@ -182,7 +182,9 @@ Prime Lite 25.1) and on several public Quartus repositories.
 
 Not yet: the semantic Verilog/SystemVerilog frontend (slang, ADR-0003:
 elaboration, drivers vs. loads for Verilog); VHDL library mapping from
-QSF/QIP; the Synopsys VHDL packages (licence, see ADR-0013).
+QSF/QIP. Names from the Synopsys VHDL packages (`std_logic_unsigned`
+and similar) stay unresolved: their licence is not compatible, so they
+are not shipped (ADR-0013).
 
 ## Install
 
