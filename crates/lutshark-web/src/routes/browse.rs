@@ -1399,12 +1399,15 @@ fn render_ident(
             let _ = write!(
                 defs,
                 "<li><span class=\"tile\">{ico}</span><span><a class=\"name\" href=\"{href}\">{loc}</a></span>\
-                 <span class=\"meta\"><span class=\"badge\">{kind}</span><span class=\"badge\">{lang}</span></span></li>",
+                 <span class=\"meta\"><span class=\"badge\">{kind}</span><span class=\"badge\">{lang}</span>\
+                 <span class=\"badge prov\" title=\"frontend that found this declaration\">{fe} {fv}</span></span></li>",
                 ico = svg(super::symbol_icon(&kind)),
                 href = escape(&src(d.location.path.as_str(), d.location.start.line())),
                 loc = escape(&format!("{}:{}", d.location.path, d.location.start.line())),
                 kind = escape(&kind),
                 lang = escape(&enum_name(&d.language)),
+                fe = escape(&d.provenance.frontend),
+                fv = escape(&d.provenance.frontend_version),
             );
         }
         defs.push_str("</ul>");

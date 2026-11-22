@@ -305,6 +305,8 @@ async fn identifier_page_lists_definitions_and_references() {
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("Defined in"));
     assert!(body.contains("rtl/top.v:1"), "port declaration");
+    // Declarations name the frontend that found them.
+    assert!(body.contains("<span class=\"badge prov\""), "{body}");
     assert!(body.contains("top.sdc"), "mentioned in the SDC");
     // One row per reference, the level as a word, the reason as text.
     assert!(body.contains("<table class=\"reflist\">"), "{body}");
@@ -1232,4 +1234,40 @@ fn projects_are_listed_while_their_commits_are_indexed() {
     let report = state.scan_repos(config.repos.as_ref().unwrap());
     assert_eq!(report.indexed, 2);
     assert!(listed.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+/// Without login nobody is attributable; the review pages and every report
+/// say so.
+#[tokio::test]
+async fn review_pages_say_when_nobody_is_attributable() {
+    let (app, _) = app("no-login", Role::Auditor);
+    let (_, _, draft) = get(&app, "/p/demo/v1.0/source/top.sdc?comment=1").await;
+    let (status, _, _) = post(
+        &app,
+        "/p/demo/comment",
+        &[
+            ("commit", &hidden(&draft, "commit")),
+            ("path", "top.sdc"),
+            ("start", "1"),
+            ("end", "1"),
+            ("body", "Check the clock."),
+        ],
+        "same-origin",
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let notice = "class=\"alert note\" role=\"note\">This server runs without login";
+    for page in ["/p/demo/comments", "/p/demo/report", "/review/1/finding"] {
+        let (_, _, body) = get(&app, page).await;
+        assert!(body.contains(notice), "{page}: {body}");
+    }
+    let (_, _, file) = get(&app, "/p/demo/v1.0/source/top.sdc").await;
+    assert!(file.contains("Without login, comments are not attributable to a person."));
+    let (_, _, md) = get(&app, "/p/demo/report?scope=all&format=md").await;
+    assert!(
+        md.contains("| Attribution | This server runs without login"),
+        "{md}"
+    );
+    let (_, _, html) = get(&app, "/p/demo/report?scope=all&format=html").await;
+    assert!(html.contains("<tr><th>Attribution</th>"), "{html}");
 }

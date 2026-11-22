@@ -391,6 +391,9 @@ fn markdown(r: &Report<'_>) -> String {
             v.commit
         );
     }
+    if r.generated_by.is_none() {
+        let _ = writeln!(s, "| Attribution | {} |", md(super::comments::NO_LOGIN));
+    }
     let _ = writeln!(s, "| Selection | {} |", md(&r.selection.describe()));
     let _ = writeln!(s, "| Items | {} |\n", r.items.len());
     s.push_str(
@@ -590,6 +593,9 @@ fn pdf_data(r: &Report<'_>) -> serde_json::Value {
             format!("{} ({})", super::browse::version_label(v), v.commit),
         ));
     }
+    if r.generated_by.is_none() {
+        meta.push(row("Attribution", super::comments::NO_LOGIN.to_owned()));
+    }
     meta.push(row("Selection", r.selection.describe()));
     meta.push(row("Items", r.items.len().to_string()));
     let verdicts: Vec<_> = verdict_counts(&r.items)
@@ -742,11 +748,19 @@ fn html_header(r: &Report<'_>) -> String {
          <tr><th>Project</th><td>{project}</td></tr>\
          <tr><th>Generated</th><td>{at} by {by}</td></tr>\
          <tr><th>Tool</th><td>lutshark-index {ver}, build commit <code>{commit}</code></td></tr>\
-         <tr><th>Source of the tool</th><td>{link}</td></tr>{latest}\
+         <tr><th>Source of the tool</th><td>{link}</td></tr>{latest}{attribution}\
          <tr><th>Selection</th><td>{sel}</td></tr>\
          <tr><th>Items</th><td>{n}</td></tr></tbody></table>\
          <p class=\"rnote\">Code is quoted verbatim from the commit named with each item. \
          This report cites no cross-references.</p><h2>Summary</h2><p class=\"rsum\">",
+        attribution = if r.generated_by.is_none() {
+            format!(
+                "<tr><th>Attribution</th><td>{}</td></tr>",
+                escape(super::comments::NO_LOGIN)
+            )
+        } else {
+            String::new()
+        },
         project = escape(r.project),
         at = datetime(r.generated_at),
         by = escape(&who(r.generated_by)),
@@ -1088,7 +1102,11 @@ pub(super) async fn report(
         return Html(page(
             &format!("Report \u{b7} {project}"),
             &c,
-            &selection_form(&info.name, &sel, &threads, &matching, notice),
+            &format!(
+                "{}{}",
+                super::comments::no_login_notice(principal.user.as_deref()),
+                selection_form(&info.name, &sel, &threads, &matching, notice)
+            ),
         ))
         .into_response();
     }

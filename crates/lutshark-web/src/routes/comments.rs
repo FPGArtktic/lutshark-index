@@ -143,6 +143,23 @@ pub(super) fn list_url(project: &str) -> String {
     format!("/p/{}/comments", url_encode(project))
 }
 
+/// What review data is worth without login.
+pub(super) const NO_LOGIN: &str = "This server runs without login: comments, findings and reports \
+    are recorded as \u{201c}anonymous (no login)\u{201d} and cannot be attributed to a person. Do not \
+    use them as signed evaluation evidence; for that, run the server with login (auth.mode = \"local\").";
+
+/// A notice on review pages when nobody is logged in (auth mode `none`):
+/// requests without a user name only exist in that mode.
+pub(super) fn no_login_notice(user: Option<&str>) -> String {
+    if user.is_some() {
+        return String::new();
+    }
+    format!(
+        "<div class=\"alert note\" role=\"note\">{}</div>",
+        escape(NO_LOGIN)
+    )
+}
+
 // ----- thread cards ----------------------------------------------------------
 
 /// What a card may offer to the reader.
@@ -551,10 +568,15 @@ impl Layout<'_> {
                 self.outdated.len()
             )
         };
-        let hint = if r.can_write {
-            "<span class=\"muted\">Click + next to a line number to comment.</span>"
-        } else {
-            ""
+        let hint = match (r.can_write, r.user.is_some()) {
+            (true, true) => {
+                "<span class=\"muted\">Click + next to a line number to comment.</span>"
+            }
+            (true, false) => {
+                "<span class=\"muted\">Click + next to a line number to comment. Without login, \
+                 comments are not attributable to a person.</span>"
+            }
+            _ => "",
         };
         format!(
             "<div class=\"reviewbar\"><span><b>{}</b> comment thread{} \u{b7} {open} open{outdated}</span>\
@@ -673,10 +695,11 @@ pub(super) async fn project_comments(
         &c,
         &format!(
             "<div class=\"toolbar\"><h1 class=\"crumbs\"><a href=\"{}\">{}</a> / security evaluation comments</h1>\
-             <a class=\"btn ghost\" href=\"{}\">Report</a></div>{tabs}<div class=\"comments\">{body}</div>",
+             <a class=\"btn ghost\" href=\"{}\">Report</a></div>{notice}{tabs}<div class=\"comments\">{body}</div>",
             escape(&super::browse::version_url(&info.name, lutshark_git::LATEST)),
             escape(&info.name),
-            escape(&format!("/p/{}/report", url_encode(&info.name)))
+            escape(&format!("/p/{}/report", url_encode(&info.name))),
+            notice = no_login_notice(principal.user.as_deref())
         ),
     ))
     .into_response()

@@ -39,7 +39,11 @@ evaluation team's comments may describe vulnerabilities before they are
 fixed. In mode ``none`` comments can be written only if
 ``anonymous_role`` is ``auditor`` or ``admin``; they are then recorded
 without an author and shown as *anonymous (no login)*, so a deployment
-whose comments must be attributable uses mode ``local``.
+whose comments must be attributable uses mode ``local``. In mode ``none``
+the comment list, the comment bar of the file view, the finding page and
+the report form say so, and every report (PDF, Markdown, printable page)
+carries an *Attribution* row stating that its content cannot be
+attributed to a person.
 
 .. graphviz::
    :caption: How a request is authorised.

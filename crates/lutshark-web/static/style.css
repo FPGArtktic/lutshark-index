@@ -1007,3 +1007,7 @@ details.levels { margin: -4px 0 12px; }
 details.levels dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 8px 0 0; font-size: .88rem; }
 details.levels dd { margin: 0; color: var(--muted); }
 .viewswitch { font-size: .8rem; font-weight: 500; margin-left: 10px; }
+
+/* Notes that are not errors; provenance badges stay quiet. */
+.alert.note { border-color: var(--warn); color: var(--text); }
+.badge.prov { border-style: dashed; font-weight: 500; }

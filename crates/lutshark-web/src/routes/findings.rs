@@ -365,11 +365,12 @@ pub(super) async fn finding_page(
     };
     let a = &t.anchor;
     let body = format!(
-        "<div class=\"toolbar\"><h1 class=\"crumbs\"><a href=\"{}\">{}</a> / Common Criteria finding</h1></div>\
+        "<div class=\"toolbar\"><h1 class=\"crumbs\"><a href=\"{}\">{}</a> / Common Criteria finding</h1></div>{}\
          <p class=\"muted\">{} at {} \u{b7} <a href=\"{}\">open the thread</a> \u{b7} <a href=\"/criteria\">catalogues</a></p>\
          <div class=\"comments\">{}</div>{}",
         escape(&super::comments::list_url(&a.project)),
         escape(&a.project),
+        super::comments::no_login_notice(principal.user.as_deref()),
         escape(a.path.as_str()),
         escape(a.commit.short()),
         escape(&thread_url(&t)),
