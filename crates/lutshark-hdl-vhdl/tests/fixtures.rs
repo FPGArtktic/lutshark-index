@@ -220,3 +220,60 @@ fn syntax_errors_are_partial_not_fatal() {
     assert_eq!(out.coverage.entries[1].status, CoverageStatus::Indexed);
     symbol(&out, "fine", SymbolKind::Entity);
 }
+
+#[test]
+fn quartus_projects_map_files_into_their_libraries() {
+    use lutshark_model::{Project, ProjectSource};
+    // As in neorv32: the core is compiled into library neorv32 by the QSF
+    // (-library), and the top uses it by that name.
+    let pkg = b"package board_pkg is\n  constant LEDS : natural := 8;\nend package;\n".to_vec();
+    let top = b"library neorv32;\nuse neorv32.board_pkg.all;\n\
+        entity top is port (led : out bit_vector(LEDS - 1 downto 0)); end;\n\
+        architecture a of top is begin led <= (others => '0'); end;\n"
+        .to_vec();
+    let mut with = input(&[("rtl/pkg.vhd", pkg.clone()), ("rtl/top.vhd", top.clone())]);
+    with.projects = vec![Project {
+        file: RepoPath::new("syn/de10.qsf").unwrap(),
+        top: Some("top".to_owned()),
+        sources: vec![
+            ProjectSource {
+                path: RepoPath::new("rtl/pkg.vhd").unwrap(),
+                library: Some("neorv32".to_owned()),
+            },
+            ProjectSource {
+                path: RepoPath::new("rtl/top.vhd").unwrap(),
+                library: None,
+            },
+        ],
+        include_dirs: Vec::new(),
+        defines: Vec::new(),
+    }];
+    let out = VhdlFrontend::new().index(&with).unwrap();
+    assert_eq!(out.validate(&with), vec![]);
+    let leds = symbol(&out, "LEDS", SymbolKind::Parameter);
+    let uses = refs_to(&out, leds);
+    assert!(
+        uses.iter()
+            .any(|r| r.location.path.as_str() == "rtl/top.vhd"
+                && r.confidence == Confidence::Resolved),
+        "{uses:#?}"
+    );
+    for e in &out.coverage.entries {
+        assert_eq!(e.status, CoverageStatus::Indexed, "{e:?}");
+    }
+
+    // Without the project the library is unknown: reported, not guessed.
+    let without = input(&[("rtl/pkg.vhd", pkg), ("rtl/top.vhd", top)]);
+    let out = VhdlFrontend::new().index(&without).unwrap();
+    let top_status = &out
+        .coverage
+        .entries
+        .iter()
+        .find(|e| e.path.as_str() == "rtl/top.vhd")
+        .unwrap()
+        .status;
+    assert!(
+        matches!(top_status, CoverageStatus::Partial { .. }),
+        "{top_status:?}"
+    );
+}

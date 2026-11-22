@@ -51,10 +51,10 @@ Libraries
    decided (2026-11-22) that packages with incompatible licences are not
    shipped at all.
 Library mapping
-   Every repository file goes into ``work``. Designs that map files into
-   other libraries get unresolved references for those library names,
-   with the analyser's message. Reading the mapping from QSF/QIP
-   (``-library``) is future work.
+   Files a Quartus project lists are analysed per project, in the
+   libraries its QSF/QIP names (``-library``), see ADR-0014. Files no
+   project lists go into ``work``; library names they use that no file
+   provides are unresolved, with the analyser's message.
 Symbols
    Declarations in repository files: entities, architectures, packages,
    ports (parent: the entity), generics and constants (``parameter``),

@@ -59,9 +59,10 @@ Running
        lutshark-index
 
 The root file system is read-only; ``/tmp`` is a small ``tmpfs`` because
-the Verilog frontend writes the files of a commit there for slang, in a
-private directory it removes afterwards (ADR-0003). Without it Verilog
-files are reported as failed.
+the HDL frontends write files of a commit there, in private directories
+they remove afterwards: for slang (ADR-0003) and for the VHDL libraries of
+a Quartus project (ADR-0014). Without it these files are reported as
+failed.
 
 The image listens on ``0.0.0.0:8080`` inside the container. Publish the
 port on loopback only unless authentication is enabled.

@@ -1,0 +1,79 @@
+.. SPDX-License-Identifier: AGPL-3.0-only
+.. SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+
+ADR-0014: Compiling HDL per Quartus project
+===========================================
+
+:Status: accepted
+:Date: 2026-11-22
+
+Context
+-------
+
+The semantic HDL frontends (slang, ADR-0003; ``vhdl_lang``, ADR-0013)
+compiled all files of a commit as one design. Repositories often hold
+several projects:
+
+* verilog-ethernet has about thirty board designs, each with its own
+  ``fpga`` and ``fpga_core``. slang reported every second copy as a
+  duplicate; the instances of those modules could only be reported as
+  unresolved, and the other boards were not elaborated at all;
+* neorv32-setups compiles the processor into library ``neorv32``
+  (``set_global_assignment -name VHDL_FILE ... -library neorv32``); with
+  every file in ``work``, each ``library neorv32`` was unresolved.
+
+Quartus knows which files belong together: the QSF lists them (directly
+or through QIP files), with their libraries, include directories and
+macros. Not every repository uses that: verilog-ethernet generates its
+file lists from Makefiles.
+
+Decision
+--------
+
+Projects
+   ``lutshark-tcl`` reads the Quartus projects of a commit from its QSF
+   and QIP files, evaluated in the sandbox: ``VERILOG_FILE``,
+   ``SYSTEMVERILOG_FILE`` and ``VHDL_FILE`` (with ``-library``),
+   ``QIP_FILE`` (recursively, each once), ``SEARCH_PATH``,
+   ``VERILOG_MACRO`` and ``TOP_LEVEL_ENTITY``. Paths are relative to the
+   naming file; ``/``-rooted ones come from ``quartus(qip_path)`` and are
+   relative to the repository root (ADR-0006 amendment, which also adds
+   ``file join``). Files outside the repository or not in the commit are
+   left out. The indexer passes the projects to every frontend in
+   ``FrontendInput::projects`` (``lutshark_model::Project``), also across
+   the process boundary of the isolated helper.
+Verilog
+   Each project with Verilog sources is one slang compilation with its
+   sources, its ``SEARCH_PATH`` directories first and its macros. Files no
+   project lists are compiled together; if that compilation reports
+   modules defined more than once, they are compiled again split at the
+   directory where the copies diverge (``example/DE5-Net/``), each such
+   root with the files outside every root. Copies nothing separates keep
+   the rule of ADR-0003: their instances are unresolved.
+VHDL
+   Each project with VHDL sources is one ``vhdl_lang`` analysis with its
+   files in their libraries. ``vhdl_lang`` maps files into named libraries
+   only through a configuration naming files on disk, so the files are
+   written into a private temporary directory of the isolated helper
+   first; files without ``-library`` go into a library of their own
+   (``vhdl_lang`` refuses a library called ``work``, which is only the
+   alias of a unit's own library). Files no project lists are analysed in
+   memory in ``work``, as before.
+Merging
+   Symbols are identified by position, so the same declaration found by
+   several compilations is one symbol; references are deduplicated by
+   position, target and kind. A shared file may therefore carry
+   references to different definitions from different projects, each
+   true for its project. A file's errors are collected from every
+   compilation it took part in.
+
+Consequences
+------------
+
+* Each board of a multi-project repository is elaborated with its own
+  modules; VHDL library clauses resolve where the QSF names the library.
+* Shared files are compiled once per project; indexing a commit with many
+  projects takes correspondingly longer, inside the limits of the
+  isolated helper.
+* Projects described only by Makefiles or vendor scripts are covered by
+  the directory rule, not by their real file lists.

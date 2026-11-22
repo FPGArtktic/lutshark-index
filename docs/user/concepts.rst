@@ -132,9 +132,13 @@ What produces which links today:
   Vendor libraries such as ``altera_mf`` and the Synopsys packages
   (``std_logic_unsigned``) are not available, so their names are
   ``unresolved`` with the analyser's message, and a file with analysis
-  errors is ``partial``. All files are analysed in library ``work``.
+  errors is ``partial``. Files a Quartus project lists are analysed per
+  project, in the libraries its QSF names (``-library``); other files in
+  library ``work``.
 * **Verilog and SystemVerilog** (ADR-0003): compiled and elaborated by
-  slang. Names are ``resolved``; a use is a *drive* (assignment target,
+  slang, each Quartus project on its own with the files, include paths
+  and macros of its QSF (ADR-0014); files no QSF lists together, split
+  per board directory when they define the same module more than once. Names are ``resolved``; a use is a *drive* (assignment target,
   actual of an ``output`` port), a *read*, or a *port connection*
   (``inout``), with port and instance named. ``include`` files are found
   in any directory of the commit. An instance of a module that is not in

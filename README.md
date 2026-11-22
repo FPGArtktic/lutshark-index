@@ -181,8 +181,9 @@ bundled Quartus fixtures (`tests/fixtures/quartus/`: plain Verilog,
 nested Platform Designer systems, Cyclone V HPS; all compile in Quartus
 Prime Lite 25.1) and on several public Quartus repositories.
 
-Not yet: VHDL library mapping from QSF/QIP; Quartus include paths from
-the QSF for Verilog (every directory of the commit is searched). Names from the Synopsys VHDL packages (`std_logic_unsigned`
+HDL is compiled per Quartus project from the QSF/QIP file lists, with
+their libraries, include paths and macros (ADR-0014); projects that only
+Makefiles describe are separated per board directory. Names from the Synopsys VHDL packages (`std_logic_unsigned`
 and similar) stay unresolved: their licence is not compatible, so they
 are not shipped (ADR-0013).
 

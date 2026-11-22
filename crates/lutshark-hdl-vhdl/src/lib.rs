@@ -114,22 +114,21 @@ impl Frontend for VhdlFrontend {
             ));
         };
         let info = self.info();
-        catch_unwind(AssertUnwindSafe(|| {
-            analyse::run(libraries, input, info.clone())
-        }))
-        .unwrap_or_else(|_| {
-            let mut out = FrontendOutput::empty(info, input.commit.clone());
-            for f in &input.files {
-                out.coverage.record(
-                    f.path.clone(),
-                    Language::from_path(&f.path),
-                    CoverageStatus::Failed {
-                        reason: INTERNAL_ERROR.to_owned(),
-                    },
-                );
-            }
-            Ok(out)
-        })
+        catch_unwind(AssertUnwindSafe(|| analyse::run(libraries, input, &info))).unwrap_or_else(
+            |_| {
+                let mut out = FrontendOutput::empty(info, input.commit.clone());
+                for f in &input.files {
+                    out.coverage.record(
+                        f.path.clone(),
+                        Language::from_path(&f.path),
+                        CoverageStatus::Failed {
+                            reason: INTERNAL_ERROR.to_owned(),
+                        },
+                    );
+                }
+                Ok(out)
+            },
+        )
     }
 }
 

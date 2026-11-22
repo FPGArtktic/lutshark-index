@@ -18,6 +18,7 @@
 //! * A file with analysis errors is `partial`, with the first error.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use lutshark_model::{
@@ -37,6 +38,9 @@ use crate::roles::{self, Pos, Roles, key};
 const LIBRARIES: &str =
     "[libraries]\nstd.files = ['std/*.vhd']\nieee.files = ['ieee2008/*.vhdl']\n";
 
+/// Library of a project's files that name none (Quartus: `work`).
+const DEFAULT_LIBRARY: &str = "lutshark_work";
+
 /// Prefix of the in-memory paths of repository files; absolute, so that it
 /// never meets the library directory.
 const ROOT: &str = "/lutshark-repo/";
@@ -47,17 +51,49 @@ struct File {
     lines: Vec<String>,
 }
 
+/// What one analysed group of files produced.
+struct GroupFacts {
+    out: FrontendOutput,
+    /// Analysis errors per repository path: position and message.
+    errors: Vec<(RepoPath, Pos, String)>,
+}
+
+/// A temporary directory removed on drop.
+struct TempDir(PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Runs started by this process, for unique temporary directory names.
+static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn temp_dir() -> Result<TempDir, FrontendError> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    let n = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("lutshark-vhdl-{}-{n}", std::process::id()));
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&dir)
+        .map_err(|e| FrontendError::Backend(format!("cannot create {}: {e}", dir.display())))?;
+    Ok(TempDir(dir))
+}
+
+/// A TOML basic string.
+fn toml_str(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
 pub(crate) fn run(
     libraries: &Path,
     input: &FrontendInput,
-    info: FrontendInfo,
+    info: &FrontendInfo,
 ) -> Result<FrontendOutput, FrontendError> {
     let prov = info.provenance(&input.commit);
-    let mut out = FrontendOutput::empty(info, input.commit.clone());
-    let config = Config::from_str(LIBRARIES, libraries).map_err(FrontendError::Backend)?;
-    let mut project = Project::from_config(config, &mut NullMessages);
-
-    let mut files = Vec::new();
+    let mut out = FrontendOutput::empty(info.clone(), input.commit.clone());
+    let mut vhdl: Vec<&lutshark_model::SourceFile> = Vec::new();
     for f in &input.files {
         if Language::from_path(&f.path) != Some(Language::Vhdl) {
             out.coverage.record(
@@ -67,9 +103,7 @@ pub(crate) fn run(
                     reason: "not a VHDL file".to_owned(),
                 },
             );
-            continue;
-        }
-        if is_binary(&f.content) {
+        } else if is_binary(&f.content) {
             out.coverage.record(
                 f.path.clone(),
                 Some(Language::Vhdl),
@@ -78,17 +112,204 @@ pub(crate) fn run(
                         .to_owned(),
                 },
             );
-            continue;
+        } else {
+            vhdl.push(f);
         }
+    }
+
+    // One analysis per Quartus project, with its libraries (ADR-0014);
+    // the files no project lists together, in library work.
+    let mut groups: Vec<Vec<(&lutshark_model::SourceFile, Option<String>)>> = Vec::new();
+    let mut covered = std::collections::BTreeSet::new();
+    for p in &input.projects {
+        let mine: Vec<_> = p
+            .sources
+            .iter()
+            .filter_map(|s| {
+                let f = vhdl.iter().find(|f| f.path == s.path)?;
+                Some((*f, s.library.clone()))
+            })
+            .collect();
+        if !mine.is_empty() {
+            covered.extend(mine.iter().map(|(f, _)| f.path.clone()));
+            groups.push(mine);
+        }
+    }
+    let rest: Vec<&lutshark_model::SourceFile> = vhdl
+        .iter()
+        .filter(|f| !covered.contains(&f.path))
+        .copied()
+        .collect();
+
+    let mut facts = Vec::new();
+    for g in &groups {
+        facts.push(analyse_on_disk(libraries, g, info, input, &prov)?);
+    }
+    if !rest.is_empty() {
+        facts.push(analyse_in_memory(libraries, &rest, info, input, &prov)?);
+    }
+    merge(&mut out, facts, &vhdl);
+    Ok(out)
+}
+
+/// Merges the groups' results into `out`: symbols and references once,
+/// a file's errors from every group it was analysed in.
+fn merge(out: &mut FrontendOutput, facts: Vec<GroupFacts>, vhdl: &[&lutshark_model::SourceFile]) {
+    let mut ids = std::collections::BTreeSet::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut errors: std::collections::BTreeMap<
+        RepoPath,
+        std::collections::BTreeSet<(Pos, String)>,
+    > = std::collections::BTreeMap::new();
+    for g in facts {
+        for s in g.out.symbols {
+            if ids.insert(s.id.clone()) {
+                out.symbols.push(s);
+            }
+        }
+        for r in g.out.references {
+            let k = (
+                r.location.path.to_string(),
+                r.location.start.line(),
+                r.location.start.column(),
+                format!("{:?}", r.target),
+                format!("{:?}", r.kind),
+            );
+            if seen.insert(k) {
+                out.references.push(r);
+            }
+        }
+        for (path, pos, msg) in g.errors {
+            errors.entry(path).or_default().insert((pos, msg));
+        }
+    }
+    for f in vhdl {
+        let status = match errors
+            .get(&f.path)
+            .and_then(|e| e.first().map(|x| (x, e.len())))
+        {
+            None => CoverageStatus::Indexed,
+            Some((((line, _), msg), n)) => CoverageStatus::Partial {
+                reason: format!(
+                    "{n} VHDL analysis error{}, the first at line {}: {msg}",
+                    if n == 1 { "" } else { "s" },
+                    line + 1
+                ),
+            },
+        };
+        out.coverage
+            .record(f.path.clone(), Some(Language::Vhdl), status);
+    }
+    // vhdl_lang analyses in parallel; the output must not depend on it.
+    let at = |l: &Location| (l.path.to_string(), l.start.line(), l.start.column());
+    out.symbols
+        .sort_by(|a, b| (at(&a.location), &a.id).cmp(&(at(&b.location), &b.id)));
+    out.references
+        .sort_by_cached_key(|r| (at(&r.location), format!("{:?}", r.target)));
+}
+
+/// Files no project lists: handed over from memory into library `work`.
+fn analyse_in_memory(
+    libraries: &Path,
+    files: &[&lutshark_model::SourceFile],
+    info: &FrontendInfo,
+    input: &FrontendInput,
+    prov: &Provenance,
+) -> Result<GroupFacts, FrontendError> {
+    let config = Config::from_str(LIBRARIES, libraries).map_err(FrontendError::Backend)?;
+    let mut project = Project::from_config(config, &mut NullMessages);
+    let mut loaded = Vec::new();
+    for f in files {
         let text = String::from_utf8_lossy(&f.content).into_owned();
         let source = Source::inline(Path::new(&format!("{ROOT}{}", f.path)), &text);
         project.update_source(&source);
-        files.push(File {
+        loaded.push(File {
             path: f.path.clone(),
             source,
             lines: text.lines().map(str::to_owned).collect(),
         });
     }
+    analyse(project, &loaded, info, input, prov)
+}
+
+/// A project's files with their libraries: `vhdl_lang` maps files into
+/// named libraries only through its configuration, which names files on
+/// disk, so the files are written into a private temporary directory of
+/// the (isolated) helper first.
+fn analyse_on_disk(
+    libraries: &Path,
+    files: &[(&lutshark_model::SourceFile, Option<String>)],
+    info: &FrontendInfo,
+    input: &FrontendInput,
+    prov: &Provenance,
+) -> Result<GroupFacts, FrontendError> {
+    let io = |e: std::io::Error| FrontendError::Backend(format!("cannot write sources: {e}"));
+    let dir = temp_dir()?;
+    let mut by_library: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    let mut texts = Vec::new();
+    for (f, library) in files {
+        let target = dir.0.join(f.path.as_str());
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(io)?;
+        }
+        std::fs::write(&target, &f.content).map_err(io)?;
+        // vhdl_lang refuses a library named "work" (it is only the alias
+        // of a unit's own library); files without -library go into a
+        // library of their own, where "work" still means that library.
+        let lib = library
+            .as_deref()
+            .filter(|l| !l.eq_ignore_ascii_case("work"))
+            .unwrap_or(DEFAULT_LIBRARY)
+            .to_ascii_lowercase();
+        by_library
+            .entry(lib)
+            .or_default()
+            .push(target.to_string_lossy().into_owned());
+        texts.push((
+            f.path.clone(),
+            target,
+            String::from_utf8_lossy(&f.content).into_owned(),
+        ));
+    }
+    let lib_dir = libraries.to_string_lossy();
+    let mut toml = format!(
+        "[libraries]\nstd.files = [{}]\nieee.files = [{}]\n",
+        toml_str(&format!("{lib_dir}/std/*.vhd")),
+        toml_str(&format!("{lib_dir}/ieee2008/*.vhdl"))
+    );
+    for (lib, paths) in &by_library {
+        let list: Vec<String> = paths.iter().map(|p| toml_str(p)).collect();
+        let _ = writeln!(toml, "{}.files = [{}]", toml_str(lib), list.join(", "));
+    }
+    let config = Config::from_str(&toml, Path::new("/")).map_err(FrontendError::Backend)?;
+    let project = Project::from_config(config, &mut NullMessages);
+    let mut loaded = Vec::new();
+    for (path, target, text) in texts {
+        let Some(source) = project.get_source(&target) else {
+            continue;
+        };
+        loaded.push(File {
+            path,
+            source,
+            lines: text.lines().map(str::to_owned).collect(),
+        });
+    }
+    let facts = analyse(project, &loaded, info, input, prov);
+    drop(dir);
+    facts
+}
+
+/// Analyses a loaded project: diagnostics, symbols and references of its
+/// repository files.
+fn analyse(
+    mut project: Project,
+    files: &[File],
+    info: &FrontendInfo,
+    input: &FrontendInput,
+    prov: &Provenance,
+) -> Result<GroupFacts, FrontendError> {
+    let mut out = FrontendOutput::empty(info.clone(), input.commit.clone());
     let index: HashMap<PathBuf, usize> = files
         .iter()
         .enumerate()
@@ -120,43 +341,29 @@ pub(crate) fn run(
         .map(|f| project.find_all_entity_references(&f.source))
         .collect();
 
-    let ids = symbols(&files, &found, &prov, &mut out)?;
+    let ids = symbols(files, &found, prov, &mut out)?;
     let entities = entities_by_name(&out.symbols);
     let ctx = Ctx {
-        files: &files,
+        files,
         roles: &roles,
         found: &found,
         ids: &ids,
         entities: &entities,
-        prov: &prov,
+        prov,
     };
     for fi in 0..files.len() {
         ctx.references(fi, &mut out)?;
     }
-    unresolved(&project, &files, &errors, &file_of, &prov, &mut out)?;
-
-    for (fi, f) in files.iter().enumerate() {
-        let status = match errors[fi].first() {
-            None => CoverageStatus::Indexed,
-            Some(((line, _), msg)) => CoverageStatus::Partial {
-                reason: format!(
-                    "{} VHDL analysis error{}, the first at line {}: {msg}",
-                    errors[fi].len(),
-                    if errors[fi].len() == 1 { "" } else { "s" },
-                    line + 1
-                ),
-            },
-        };
-        out.coverage
-            .record(f.path.clone(), Some(Language::Vhdl), status);
-    }
-    // vhdl_lang analyses in parallel; the output must not depend on it.
-    let at = |l: &Location| (l.path.to_string(), l.start.line(), l.start.column());
-    out.symbols
-        .sort_by(|a, b| (at(&a.location), &a.id).cmp(&(at(&b.location), &b.id)));
-    out.references
-        .sort_by_cached_key(|r| (at(&r.location), format!("{:?}", r.target)));
-    Ok(out)
+    unresolved(&project, files, &errors, &file_of, prov, &mut out)?;
+    let errors = errors
+        .into_iter()
+        .enumerate()
+        .flat_map(|(i, list)| {
+            let path = files[i].path.clone();
+            list.into_iter().map(move |(p, m)| (path.clone(), p, m))
+        })
+        .collect();
+    Ok(GroupFacts { out, errors })
 }
 
 /// Whether `bytes` look like binary data rather than VHDL text: a NUL
