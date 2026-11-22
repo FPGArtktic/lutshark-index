@@ -6,9 +6,12 @@
 //! A repository often holds several Quartus projects, and each compiles
 //! its own list of files, with its own include directories, macros and
 //! VHDL libraries. Two projects may define the same module differently.
-//! A [`Project`] is what the indexer learned from a project file (a QSF
-//! and the QIP files it pulls in) so that the HDL frontends can compile
-//! each project on its own instead of the whole commit at once.
+//! A [`Project`] is what the indexer learned about one build so that the
+//! HDL frontends can compile each build on its own instead of the whole
+//! commit at once: from a Quartus project file (a QSF and the QIP files
+//! it pulls in), from the declarative file lists of a Makefile, or from a
+//! build an administrator declared in the configuration (ADR-0014,
+//! ADR-0016); [`ProjectOrigin`] says which.
 //!
 //! Paths are repository paths; files a project names that are not in the
 //! commit are left out by whoever builds the project.
@@ -38,11 +41,42 @@ pub struct Define {
     pub value: Option<String>,
 }
 
-/// A build project described by a project file.
+/// Where the description of a build comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProjectOrigin {
+    /// A Quartus project file, with the QIP files it pulls in.
+    Qsf {
+        /// The QSF.
+        file: RepoPath,
+    },
+    /// The declarative file lists of a Makefile, read without running it.
+    Makefile {
+        /// The Makefile.
+        file: RepoPath,
+    },
+    /// A build an administrator declared in the configuration.
+    Declared {
+        /// The build's name in the configuration.
+        name: String,
+    },
+}
+
+impl std::fmt::Display for ProjectOrigin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Qsf { file } => write!(f, "Quartus project {file}"),
+            Self::Makefile { file } => write!(f, "Makefile {file}"),
+            Self::Declared { name } => write!(f, "declared build {name}"),
+        }
+    }
+}
+
+/// A build: the HDL files compiled together, and how.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
-    /// The project file (a Quartus QSF).
-    pub file: RepoPath,
+    /// Where the build is described.
+    pub origin: ProjectOrigin,
     /// Top-level entity or module, if the project names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<String>,

@@ -233,7 +233,9 @@ fn quartus_projects_map_files_into_their_libraries() {
         .to_vec();
     let mut with = input(&[("rtl/pkg.vhd", pkg.clone()), ("rtl/top.vhd", top.clone())]);
     with.projects = vec![Project {
-        file: RepoPath::new("syn/de10.qsf").unwrap(),
+        origin: lutshark_model::ProjectOrigin::Qsf {
+            file: RepoPath::new("syn/de10.qsf").unwrap(),
+        },
         top: Some("top".to_owned()),
         sources: vec![
             ProjectSource {
@@ -290,7 +292,9 @@ fn files_outside_projects_use_the_libraries_the_projects_name() {
         .to_vec();
     let mut with = input(&[("core/pkg.vhd", pkg), ("boards/lattice/top.vhd", other)]);
     with.projects = vec![Project {
-        file: RepoPath::new("boards/de10/de10.qsf").unwrap(),
+        origin: lutshark_model::ProjectOrigin::Qsf {
+            file: RepoPath::new("boards/de10/de10.qsf").unwrap(),
+        },
         top: None,
         sources: vec![ProjectSource {
             path: RepoPath::new("core/pkg.vhd").unwrap(),

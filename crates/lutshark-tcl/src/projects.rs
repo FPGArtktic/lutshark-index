@@ -17,7 +17,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use lutshark_model::{Define, Language, Project, ProjectSource, RepoPath, SourceFile};
+use lutshark_model::{
+    Define, Language, Project, ProjectOrigin, ProjectSource, RepoPath, SourceFile,
+};
 
 use crate::{CommandRecord, evaluate_file};
 
@@ -186,7 +188,9 @@ pub fn projects(files: &[SourceFile], lookup: &dyn Fn(&str) -> Option<String>) -
             lookup,
             qips: &qips,
             project: Project {
-                file: f.path.clone(),
+                origin: ProjectOrigin::Qsf {
+                    file: f.path.clone(),
+                },
                 top: None,
                 sources: Vec::new(),
                 include_dirs: Vec::new(),

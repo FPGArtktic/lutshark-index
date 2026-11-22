@@ -267,7 +267,9 @@ fn quartus_projects_compile_their_own_files_and_macros() {
         ),
     ];
     let project = |qsf: &str, sources: &[&str], defines: Vec<Define>| Project {
-        file: RepoPath::new(qsf).unwrap(),
+        origin: lutshark_model::ProjectOrigin::Qsf {
+            file: RepoPath::new(qsf).unwrap(),
+        },
         top: None,
         sources: sources
             .iter()

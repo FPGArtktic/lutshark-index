@@ -171,7 +171,9 @@ mod tests {
     #[test]
     fn projects_take_their_verilog_sources() {
         let p = Project {
-            file: RepoPath::new("syn/a.qsf").unwrap(),
+            origin: lutshark_model::ProjectOrigin::Qsf {
+                file: RepoPath::new("syn/a.qsf").unwrap(),
+            },
             top: None,
             sources: vec![
                 ProjectSource {
