@@ -49,9 +49,11 @@ The repository contains ``compose.yaml`` and ``deploy/lutshark.toml``
 
 The container runs as uid 65532 with a read-only root file system, all
 capabilities dropped and ``no-new-privileges``. Its health check runs
-``lutshark healthcheck`` (defined in the image and in ``compose.yaml``;
-when building locally with podman use ``podman build --format docker``,
-because the OCI image format drops ``HEALTHCHECK``).
+``lutshark healthcheck`` and is defined in the image only; when building
+with Podman use ``--format docker`` (``podman compose
+--podman-build-args="--format docker" build``), because the OCI image
+format drops ``HEALTHCHECK``. :doc:`installation` walks through the whole
+first start.
 
 Upgrading
 ---------

@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # SPDX-FileCopyrightText: 2026 Mateusz Okulanis
 #
+# Build:    LUTSHARK_BUILD_COMMIT="$(git rev-parse HEAD)" docker compose build
+#           (Podman: podman compose --podman-build-args="--format docker" build,
+#           so that the image keeps its HEALTHCHECK)
 # Run:      docker compose up -d        (or: podman compose up -d)
 # Accounts: printf '%s\n' 'a long passphrase' | docker compose exec -T lutshark \
 #             lutshark user --config /etc/lutshark/lutshark.toml add admin --role admin
@@ -11,7 +14,12 @@
 services:
   lutshark:
     image: ghcr.io/fpgartktic/lutshark-index:latest
-    build: .
+    build:
+      context: .
+      # The commit shown in the footer and linked as the Corresponding
+      # Source (AGPL section 13); .git is not in the build context.
+      args:
+        LUTSHARK_BUILD_COMMIT: ${LUTSHARK_BUILD_COMMIT:-unknown}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -23,12 +31,9 @@ services:
       - lutshark-data:/var/lib/lutshark:Z
       - ./repos:/srv/lutshark/repos:ro,Z
       # - ./deploy/tls:/etc/lutshark/tls:ro,Z
-    healthcheck:
-      test: ["CMD", "/usr/local/bin/lutshark", "healthcheck", "--config", "/etc/lutshark/lutshark.toml"]
-      interval: 30s
-      timeout: 5s
-      start_period: 10s
-      retries: 3
+    # The health check is defined in the image (HEALTHCHECK, `lutshark
+    # healthcheck`). It is not repeated here: podman-compose up to 1.3 runs a
+    # compose health check through /bin/sh, which the image does not have.
 
 volumes:
   lutshark-data:
