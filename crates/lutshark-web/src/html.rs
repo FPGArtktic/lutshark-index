@@ -381,7 +381,7 @@ pub fn page(title: &str, chrome: &Chrome<'_>, body: &str) -> String {
 pub fn footer(about: &About) -> String {
     format!(
         "<footer>lutshark-index {version} &middot; \
-         <a href=\"{link}\" rel=\"noopener\">Source code</a> of this version \
+         <a href=\"{link}\" rel=\"noopener\">Source code</a> of this tool build \
          (commit <code>{commit}</code>) &middot; licensed under the \
          GNU Affero General Public License v3.0 only</footer>",
         version = escape(&about.version),

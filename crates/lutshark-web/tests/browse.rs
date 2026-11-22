@@ -1120,7 +1120,7 @@ async fn reports_quote_the_code_and_state_where_it_comes_from() {
         "{html}"
     );
     assert!(
-        html.contains("Source code</a> of this version"),
+        html.contains("Source code</a> of this tool build"),
         "AGPL footer"
     );
 

@@ -40,8 +40,9 @@ Sidebar
      with their versions.
 
 Footer
-   Every page links to the exact source code of the running version, as the
-   AGPL requires.
+   Every page links to the exact source code of the running lutshark build
+   (*Source code of this tool build*), as the AGPL requires; it is not the
+   indexed project's source.
 
 URLs
    ``/p/<project>/<version>/source/<path>`` for files and directories,
