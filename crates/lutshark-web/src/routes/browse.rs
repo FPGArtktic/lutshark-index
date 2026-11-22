@@ -413,6 +413,7 @@ async fn file_marks(
             &commit,
             st.store.as_ref(),
             st.frontends.as_slice(),
+            &|c| st.catalog.owner_of(c),
         )
         .ok()?;
         st.store.identifier(&commit, &n).ok()
@@ -457,8 +458,14 @@ pub(super) async fn source_path(
 }
 
 enum View {
-    /// Entries and, if present, the README (name and bytes).
-    Dir(Vec<lutshark_git::DirEntry>, Option<(String, Vec<u8>)>),
+    /// Entries, if present the README (name and bytes), and for a
+    /// directory inside a mounted submodule the project and commit its
+    /// files come from.
+    Dir(
+        Vec<lutshark_git::DirEntry>,
+        Option<(String, Vec<u8>)>,
+        Option<(String, lutshark_model::CommitId)>,
+    ),
     /// File content and the commits that changed the file.
     File(Vec<u8>, Vec<Version>),
 }
@@ -526,10 +533,12 @@ async fn source(
     let repo_info = Arc::clone(&info);
     let commit = v.commit.clone();
     let p2 = path.clone();
+    let catalog = Arc::clone(&state.catalog);
     let loaded = tokio::task::spawn_blocking(move || -> Result<View, GitError> {
         let repo = &repo_info.repo;
+        let cat = catalog.as_ref();
         let dir = |d: Option<&RepoPath>| -> Result<View, GitError> {
-            let entries = repo.list_dir(&commit, d)?;
+            let entries = crate::submodules::list_dir(cat, &repo_info, &commit, d)?;
             let readme = crate::markdown::readme(
                 entries
                     .iter()
@@ -538,16 +547,18 @@ async fn source(
             )
             .and_then(|name| {
                 let full = d.map_or_else(|| name.to_owned(), |d| format!("{d}/{name}"));
-                let bytes = repo.read_file(&commit, &RepoPath::new(full).ok()?).ok()?;
+                let full = RepoPath::new(full).ok()?;
+                let bytes = crate::submodules::read_file(cat, &repo_info, &commit, &full).ok()?;
                 Some((name.to_owned(), bytes))
             });
-            Ok(View::Dir(entries, readme))
+            let mount = crate::submodules::mount_note(cat, &repo_info, &commit, d);
+            Ok(View::Dir(entries, readme, mount))
         };
         match &p2 {
             None => dir(None),
-            Some(p) if repo.is_dir(&commit, p)? => dir(Some(p)),
+            Some(p) if crate::submodules::is_dir(cat, &repo_info, &commit, p)? => dir(Some(p)),
             Some(p) => {
-                let bytes = repo.read_file(&commit, p)?;
+                let bytes = crate::submodules::read_file(cat, &repo_info, &commit, p)?;
                 let history = repo
                     .file_history(p, FILE_HISTORY, FILE_HISTORY_SCAN)
                     .unwrap_or_default();
@@ -558,13 +569,14 @@ async fn source(
     .await;
     let view = match loaded {
         Ok(Ok(view)) => view,
-        Ok(Err(GitError::NotFound(_))) => {
-            return not_found(
-                &state,
-                &headers,
-                &principal,
-                &format!("\"{trimmed}\" does not exist in {version}."),
-            );
+        Ok(Err(GitError::NotFound(why))) => {
+            // A submodule no project has: say which, not just "not found".
+            let msg = if why.contains("git submodule") {
+                format!("{why}.")
+            } else {
+                format!("\"{trimmed}\" does not exist in {version}.")
+            };
+            return not_found(&state, &headers, &principal, &msg);
         }
         Ok(Err(e)) => {
             return render(
@@ -630,8 +642,18 @@ async fn source(
         View::Dir(..) => None,
     };
     let content = match view {
-        View::Dir(entries, readme) => {
-            let mut html = render_dir(&info.name, &v.name, path.as_ref(), &entries);
+        View::Dir(entries, readme, mount) => {
+            let mut html = mount.map_or_else(String::new, |(project, commit)| {
+                format!(
+                    "<div class=\"alert note\" role=\"note\">Git submodule: these files come \
+                     from project <a href=\"{}\">{}</a> at commit <code>{}</code>, read-only, \
+                     and are indexed as part of this commit.</div>",
+                    escape(&version_url(&project, commit.as_str())),
+                    escape(&project),
+                    escape(commit.short())
+                )
+            });
+            html.push_str(&render_dir(&info.name, &v.name, path.as_ref(), &entries));
             if let Some((name, bytes)) = readme {
                 let dir = path.as_ref().map_or("", RepoPath::as_str);
                 let full = if dir.is_empty() {
@@ -976,7 +998,12 @@ fn render_dir(
             .and_then(|p| Language::from_path(&p))
             .map(|l| format!("<span class=\"badge\">{}</span>", escape(&language_name(l))))
             .unwrap_or_default();
-        let name = if matches!(e.kind, EntryKind::Dir | EntryKind::File) {
+        // A submodule is browsable where a project has its commit; its page
+        // says so otherwise.
+        let name = if matches!(
+            e.kind,
+            EntryKind::Dir | EntryKind::File | EntryKind::Submodule
+        ) {
             format!(
                 "<a class=\"name\" href=\"{}\">{}</a>",
                 escape(&path_url(project, version, &full)),
@@ -1348,6 +1375,7 @@ pub(super) async fn ident_page(
             &commit,
             st.store.as_ref(),
             st.frontends.as_slice(),
+            &|c| st.catalog.owner_of(c),
         )
         .and_then(|_| {
             st.store

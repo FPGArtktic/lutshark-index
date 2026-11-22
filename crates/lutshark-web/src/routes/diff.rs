@@ -566,8 +566,9 @@ pub(super) async fn file_diff_page(
         pair.to.commit.clone(),
         path.clone(),
     );
+    let catalog = Arc::clone(&state.catalog);
     let loaded = tokio::task::spawn_blocking(move || {
-        let read = |c| match info.repo.read_file(c, &p) {
+        let read = |c| match crate::submodules::read_file(&catalog, &info, c, &p) {
             Ok(b) => Ok(Some(b)),
             Err(GitError::NotFound(_)) => Ok(None),
             Err(e) => Err(e),

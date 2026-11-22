@@ -116,7 +116,11 @@ pub(super) async fn raw_file(
         return plain(StatusCode::NOT_FOUND, "invalid path");
     };
     let p = path.clone();
-    let read = tokio::task::spawn_blocking(move || info.repo.read_file(&v.commit, &p)).await;
+    let catalog = std::sync::Arc::clone(&state.catalog);
+    let read = tokio::task::spawn_blocking(move || {
+        crate::submodules::read_file(&catalog, &info, &v.commit, &p)
+    })
+    .await;
     let bytes = match read {
         Ok(Ok(b)) => b,
         Ok(Err(GitError::NotFound(_))) => return plain(StatusCode::NOT_FOUND, "no such file"),

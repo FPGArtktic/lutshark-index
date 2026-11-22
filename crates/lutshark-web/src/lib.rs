@@ -37,6 +37,7 @@ pub mod markdown;
 mod platform;
 mod routes;
 pub mod server;
+mod submodules;
 pub mod tls;
 
 use std::sync::Arc;

@@ -150,6 +150,18 @@ impl Catalog {
         self.projects.read().ok()?.get(name).cloned()
     }
 
+    /// The project whose repository has `commit` (for git submodules;
+    /// nothing is fetched).
+    #[must_use]
+    pub fn owner_of(&self, commit: &CommitId) -> Option<Arc<ProjectInfo>> {
+        self.projects
+            .read()
+            .ok()?
+            .values()
+            .find(|p| p.repo.has_commit(commit))
+            .cloned()
+    }
+
     /// The report of the last scan.
     #[must_use]
     pub fn report(&self) -> ScanReport {
@@ -206,7 +218,9 @@ impl Catalog {
         }
         for info in found.values() {
             for v in info.versions.iter().take(config.max_versions) {
-                match index_commit(&info.repo, &v.commit, store, frontends) {
+                match index_commit(&info.repo, &v.commit, store, frontends, &|c| {
+                    self.owner_of(c)
+                }) {
                     Ok(true) => {
                         report.indexed += 1;
                         tracing::info!(project = %info.name, version = %v.name, commit = %v.commit.short(), "indexed");
@@ -230,10 +244,75 @@ impl Catalog {
     }
 }
 
+/// Mounts the submodules of `walk` whose commit a project has (ADR-0015):
+/// their files join the walk under the submodule's path; a submodule no
+/// project has is reported as skipped, with its URL and commit.
+fn mount_submodules(
+    walk: &mut lutshark_git::Walk,
+    repo: &GitRepo,
+    commit: &CommitId,
+    owner: &dyn Fn(&CommitId) -> Option<Arc<ProjectInfo>>,
+    depth: usize,
+) -> Result<(), String> {
+    let urls = repo.submodule_urls(commit);
+    for (at, sub) in std::mem::take(&mut walk.submodules) {
+        let url = urls
+            .get(at.as_str())
+            .map_or("(no URL in .gitmodules)", String::as_str);
+        let Some(info) = owner(&sub).filter(|_| depth < crate::submodules::MAX_DEPTH) else {
+            walk.skipped.push((
+                at.to_string(),
+                format!(
+                    "git submodule {url} at commit {}: no project in the repositories directory \
+                     has that commit, so its files are not indexed",
+                    sub.short()
+                ),
+            ));
+            continue;
+        };
+        let mut inner = info
+            .repo
+            .walk(&sub, |p| Language::from_path(p).is_some())
+            .map_err(|e| format!("submodule {at}: {e}"))?;
+        mount_submodules(&mut inner, &info.repo, &sub, owner, depth + 1)?;
+        let prefix = |p: &str| format!("{at}/{p}");
+        for f in inner.files {
+            if let Ok(path) = RepoPath::new(prefix(f.path.as_str())) {
+                walk.files.push(lutshark_git::WalkedFile {
+                    path,
+                    content: f.content,
+                });
+            }
+        }
+        for (p, reason) in inner.skipped {
+            walk.skipped.push((prefix(&p), reason));
+        }
+    }
+    walk.files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(())
+}
+
 /// The Quartus projects of a commit's files (QSF and QIP read in the Tcl
 /// sandbox), restricted to files present in the commit.
 fn projects_of(files: &[lutshark_git::WalkedFile]) -> Vec<lutshark_model::Project> {
     let present: std::collections::BTreeSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
+    // Quartus projects are often written on Windows, where "NEORV32/rtl"
+    // and "neorv32/rtl" are the same directory: exact match first, then
+    // the only path that differs in letter case.
+    let mut folded: std::collections::BTreeMap<String, Vec<&str>> =
+        std::collections::BTreeMap::new();
+    for p in &present {
+        folded.entry(p.to_lowercase()).or_default().push(p);
+    }
+    let lookup = |p: &str| -> Option<String> {
+        if present.contains(p) {
+            return Some(p.to_owned());
+        }
+        match folded.get(&p.to_lowercase()).map(Vec::as_slice) {
+            Some([one]) => Some((*one).to_owned()),
+            _ => None,
+        }
+    };
     let project_files: Vec<SourceFile> = files
         .iter()
         .filter(|f| {
@@ -249,7 +328,7 @@ fn projects_of(files: &[lutshark_git::WalkedFile]) -> Vec<lutshark_model::Projec
             })
         })
         .collect();
-    lutshark_tcl::projects(&project_files, &|p| present.contains(p))
+    lutshark_tcl::projects(&project_files, &lookup)
 }
 
 /// Indexes one commit unless the store already has it. Returns whether
@@ -264,6 +343,7 @@ pub fn index_commit(
     commit: &CommitId,
     store: &dyn IndexStore,
     frontends: &[Arc<dyn Frontend>],
+    owner: &dyn Fn(&CommitId) -> Option<Arc<ProjectInfo>>,
 ) -> Result<bool, String> {
     match store.frontends(commit) {
         Ok(runs) if runs.contains(&indexer_info()) => return Ok(false),
@@ -278,9 +358,10 @@ pub fn index_commit(
         Err(lutshark_store::StoreError::UnknownCommit(_)) => {}
         Err(e) => return Err(e.to_string()),
     }
-    let walk = repo
+    let mut walk = repo
         .walk(commit, |p| Language::from_path(p).is_some())
         .map_err(|e| e.to_string())?;
+    mount_submodules(&mut walk, repo, commit, owner, 0)?;
 
     // Quartus projects from the QSF and QIP files (ADR-0014), so that the
     // HDL frontends compile each project with its own files.

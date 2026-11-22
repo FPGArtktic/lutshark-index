@@ -24,3 +24,4 @@ Significant decisions are recorded as ADRs, numbered in order. Status is
    0012-pdf-reports-with-typst
    0013-vhdl-frontend
    0014-per-project-compilation
+   0015-git-submodules

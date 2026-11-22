@@ -945,10 +945,13 @@ async fn open_thread_inner(
         .version(commit.as_str())
         .ok_or_else(|| Refused::NotFound(format!("No commit {commit} in {project}.")))?;
     let (repo_info, at, p) = (info.clone(), v.commit.clone(), path.clone());
-    let bytes = tokio::task::spawn_blocking(move || repo_info.repo.read_file(&at, &p))
-        .await
-        .map_err(|_| Refused::Internal)?
-        .map_err(|e| Refused::NotFound(e.to_string()))?;
+    let catalog = std::sync::Arc::clone(&state.catalog);
+    let bytes = tokio::task::spawn_blocking(move || {
+        crate::submodules::read_file(&catalog, &repo_info, &at, &p)
+    })
+    .await
+    .map_err(|_| Refused::Internal)?
+    .map_err(|e| Refused::NotFound(e.to_string()))?;
     if bytes.contains(&0) {
         return Err(Refused::Invalid("binary files cannot be commented".into()));
     }

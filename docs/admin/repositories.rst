@@ -67,6 +67,18 @@ reason such as ``no frontend for sdc``, ``symbolic link (not followed)`` or
 a size limit. Directories that are not repositories, or have unusable
 names, are listed under *Not indexed* on the projects page for auditors.
 
+Git submodules
+--------------
+
+A git submodule is only a pointer to a commit of another repository; its
+files are not in the repository and lutshark never fetches anything. Put
+the submodule's repository into the repositories directory as well (a
+clone that contains the pinned commit is enough): lutshark then mounts
+that commit's files read-only at the submodule's path, indexes them as
+part of every commit that points there and lets you browse them under
+that path. A submodule whose commit no project has is listed in the
+index completeness with its URL and commit. See ADR-0015.
+
 Limitations
 -----------
 

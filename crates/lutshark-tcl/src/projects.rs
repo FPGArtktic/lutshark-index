@@ -99,7 +99,7 @@ fn resolve(base: &str, value: &str) -> Option<String> {
 }
 
 struct Builder<'a> {
-    exists: &'a dyn Fn(&str) -> bool,
+    lookup: &'a dyn Fn(&str) -> Option<String>,
     qips: &'a BTreeMap<String, Vec<CommandRecord>>,
     project: Project,
     seen: BTreeSet<String>,
@@ -113,7 +113,7 @@ impl Builder<'_> {
                     self.project.top = Some(a.value.clone());
                 }
                 "VERILOG_FILE" | "SYSTEMVERILOG_FILE" | "VHDL_FILE" => {
-                    if let Some(p) = resolve(base, &a.value).filter(|p| (self.exists)(p))
+                    if let Some(p) = resolve(base, &a.value).and_then(|p| (self.lookup)(&p))
                         && let Ok(path) = RepoPath::new(p)
                         && !self.project.contains(&path)
                     {
@@ -160,9 +160,11 @@ impl Builder<'_> {
 
 /// The Quartus projects of a commit: one per QSF with at least one source
 /// file in the commit. `files` are the commit's QSF and QIP files (others
-/// are ignored); `exists` tells whether a repository path is in the commit.
+/// are ignored); `lookup` returns the path of a file in the commit for a
+/// path a project names (the caller may match letter case loosely, as
+/// Quartus on Windows does), or `None` if the commit has no such file.
 #[must_use]
-pub fn projects(files: &[SourceFile], exists: &dyn Fn(&str) -> bool) -> Vec<Project> {
+pub fn projects(files: &[SourceFile], lookup: &dyn Fn(&str) -> Option<String>) -> Vec<Project> {
     let eval = |f: &SourceFile, lang: Language| {
         let text = String::from_utf8_lossy(&f.content);
         evaluate_file(&f.path, lang, &text).ok().map(|e| e.records)
@@ -181,7 +183,7 @@ pub fn projects(files: &[SourceFile], exists: &dyn Fn(&str) -> bool) -> Vec<Proj
             continue;
         };
         let mut b = Builder {
-            exists,
+            lookup,
             qips: &qips,
             project: Project {
                 file: f.path.clone(),
@@ -247,7 +249,7 @@ mod tests {
             ),
         ];
         let present = ["rtl/top.v", "rtl/core.vhd", "ip/pll/pll.v"];
-        let p = projects(&files, &|p| present.contains(&p));
+        let p = projects(&files, &|p| present.contains(&p).then(|| p.to_owned()));
         assert_eq!(p.len(), 1);
         let p = &p[0];
         assert_eq!(p.top.as_deref(), Some("top"));
@@ -275,6 +277,6 @@ mod tests {
             "a.qsf",
             "set_global_assignment -name VERILOG_FILE gone.v\n",
         )];
-        assert_eq!(projects(&files, &|_| false), Vec::new());
+        assert_eq!(projects(&files, &|_| None), Vec::new());
     }
 }
