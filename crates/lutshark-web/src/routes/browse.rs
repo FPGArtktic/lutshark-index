@@ -204,6 +204,40 @@ pub(super) fn version_panel_titled(
     )
 }
 
+/// Indexed files per language in a version, most first, so that one can
+/// tell from the project list what the index can say about a project.
+fn language_mix(report: &lutshark_model::CoverageReport) -> String {
+    const SHOWN: usize = 6;
+    let mut counts: std::collections::BTreeMap<Language, usize> = std::collections::BTreeMap::new();
+    for e in &report.entries {
+        if let Some(l) = e.language {
+            *counts.entry(l).or_default() += 1;
+        }
+    }
+    if counts.is_empty() {
+        return String::new();
+    }
+    let mut by_count: Vec<(Language, usize)> = counts.into_iter().collect();
+    by_count.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let mut s = String::from("<span class=\"langmix\">");
+    for (l, n) in by_count.iter().take(SHOWN) {
+        let _ = write!(
+            s,
+            "<span class=\"lang\">{} <b>{n}</b></span>",
+            escape(&crate::catalog::language_name(*l))
+        );
+    }
+    if by_count.len() > SHOWN {
+        let _ = write!(
+            s,
+            "<span class=\"lang\">+{} more</span>",
+            by_count.len() - SHOWN
+        );
+    }
+    s.push_str("</span>");
+    s
+}
+
 /// HTML of the project list (shared by `/projects` and the start page).
 pub(super) fn project_list(state: &AppState, principal: &Principal) -> String {
     let projects = state.catalog.projects();
@@ -222,10 +256,13 @@ pub(super) fn project_list(state: &AppState, principal: &Principal) -> String {
                 .filter(|v| v.kind == VersionKind::Tag)
                 .count();
             let latest = p.versions.first();
+            let mix = latest
+                .and_then(|v| state.store.coverage(&v.commit).ok())
+                .map_or_else(String::new, |r| language_mix(&r));
             let _ = write!(
                 s,
                 "<li><span class=\"tile\">{ico}</span><span><a class=\"name\" href=\"{href}\">{name}</a><br>\
-                 <span class=\"loc\">{latest}</span></span><span class=\"meta\">\
+                 <span class=\"loc\">{latest}</span>{mix}</span><span class=\"meta\">\
                  <span class=\"badge\">{tags} tag{plural}</span>{date}</span></li>",
                 ico = svg(icon::FOLDER),
                 href = escape(&version_url(&p.name, lutshark_git::LATEST)),
@@ -266,7 +303,8 @@ pub(super) async fn projects_page(State(state): State<AppState>, headers: Header
     let mut c = chrome(&state, &headers, Nav::Projects, "/projects");
     c.principal = Some(&principal);
     let body = format!(
-        "<h1>Projects</h1><p class=\"subtitle\">Browse every project by tag or latest commit.</p>{}",
+        "<h1>Projects</h1><p class=\"subtitle\">Browse every project by tag or latest commit. \
+         Below each name: its files per language in the latest version.</p>{}",
         project_list(&state, &principal)
     );
     Html(page("Projects", &c, &body)).into_response()

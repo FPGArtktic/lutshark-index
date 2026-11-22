@@ -26,7 +26,10 @@ Sidebar
    Only the pages your role may open:
 
    * **Projects**: every repository of the server, with its latest commit,
-     number of tags and date.
+     number of tags and date, and its files per language in the latest
+     version (``verilog 12``, ``sdc 2``, ...), which tells what the index
+     can say about it: Tcl-based files are evaluated in the sandbox, HDL
+     and C/C++ files get heuristic links only.
    * **Symbols**: search results for the text in the search box, across
      the latest version of every project.
    * **Index completeness** (``auditor`` and ``admin``): files per status for the

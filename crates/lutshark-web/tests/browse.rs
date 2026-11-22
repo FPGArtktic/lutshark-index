@@ -188,6 +188,14 @@ async fn project_list_shows_projects_and_unindexed_dirs_to_auditors() {
     assert!(body.contains("href=\"/p/demo/latest/source/\""));
     assert!(body.contains("1 tag"));
     assert!(body.contains("latest (main @"));
+    // Files per language in latest: top.v and top.sdc (README has none).
+    assert!(
+        body.contains(
+            "<span class=\"langmix\"><span class=\"lang\">verilog <b>1</b></span>\
+             <span class=\"lang\">sdc <b>1</b></span></span>"
+        ),
+        "{body}"
+    );
     assert!(body.contains("not-a-repo"));
     let (_, _, home) = get(&app, "/").await;
     assert!(home.contains("/p/demo/latest/source/"));

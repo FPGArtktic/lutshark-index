@@ -1035,3 +1035,7 @@ a.st.inc { text-decoration: underline dotted; }
 .card.code.cdiff td.src code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .badge.cons { margin-right: 10px; }
 .badge.cons.partial { color: var(--warn); }
+
+/* Language mix per project on the project list */
+.langmix { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 3px; font-size: .8rem; color: var(--muted); }
+.langmix .lang b { font-weight: 650; color: var(--text); }
