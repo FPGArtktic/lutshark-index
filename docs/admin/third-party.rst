@@ -55,6 +55,28 @@ The licence texts are in ``crates/lutshark-pdf/fonts/`` and, in container
 images, in ``/usr/share/doc/lutshark/fonts/``. Fonts under the SIL Open
 Font License were deliberately not used (owner decision, ADR-0012).
 
+VHDL standard libraries
+-----------------------
+
+The VHDL frontend analyses designs together with the libraries ``std``
+and ``ieee`` of IEEE 1076-2008, taken unmodified from rust_hdl tag
+``v0.88.0`` (``vhdl_libraries/``, ADR-0013). They are files, not code
+linked into the binary; the image installs them read-only in
+``/usr/share/lutshark/vhdl_libraries``.
+
+``std/`` (``standard``, ``textio``, ``env``)
+   rust_hdl, Copyright (c) 2018 Olof Kraigher and contributors, Mozilla
+   Public License 2.0 (``std/LICENSE-MPL-2.0``).
+``ieee2008/``
+   IEEE P1076 working group packages, Copyright 2019 IEEE P1076 WG
+   Authors, Apache License 2.0 (``ieee2008/LICENSE-APACHE-2.0``).
+
+rust_hdl also ships the Synopsys packages (``std_logic_arith``,
+``std_logic_unsigned``, ...) under a Synopsys permission notice that is
+not on the licence allow-list, and the VITAL packages without a licence
+statement. Neither is included; names from them stay unresolved in the
+index.
+
 External programs
 -----------------
 

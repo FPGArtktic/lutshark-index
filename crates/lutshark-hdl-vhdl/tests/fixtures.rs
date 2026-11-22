@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Mateusz Okulanis
+
+//! The VHDL frontend on the fixtures in `tests/fixtures/vhdl`.
+
+// Test helpers outside #[test] functions are not covered by
+// `allow-unwrap-in-tests`; a failed unwrap here fails the test, as intended.
+#![allow(clippy::unwrap_used, clippy::panic)]
+
+use lutshark_hdl_vhdl::VhdlFrontend;
+use lutshark_model::{
+    CommitId, Confidence, CoverageStatus, Frontend, FrontendInput, FrontendOutput, Reference,
+    ReferenceKind, ReferenceTarget, RepoPath, SourceFile, Symbol, SymbolKind,
+};
+
+fn fixture(name: &str) -> Vec<u8> {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/vhdl/");
+    std::fs::read(format!("{path}{name}")).unwrap()
+}
+
+fn input(files: &[(&str, Vec<u8>)]) -> FrontendInput {
+    FrontendInput {
+        commit: CommitId::new("0123456789abcdef0123456789abcdef01234567").unwrap(),
+        files: files
+            .iter()
+            .map(|(p, c)| SourceFile {
+                path: RepoPath::new(*p).unwrap(),
+                content: c.clone(),
+            })
+            .collect(),
+    }
+}
+
+fn index() -> (FrontendInput, FrontendOutput) {
+    let input = input(&[
+        ("rtl/counter.vhd", fixture("counter.vhd")),
+        ("rtl/top.vhd", fixture("top.vhd")),
+        ("README.md", b"not vhdl\n".to_vec()),
+    ]);
+    let out = VhdlFrontend::new().index(&input).unwrap();
+    assert_eq!(out.validate(&input), vec![]);
+    (input, out)
+}
+
+fn symbol<'a>(out: &'a FrontendOutput, name: &str, kind: SymbolKind) -> &'a Symbol {
+    out.symbols
+        .iter()
+        .find(|s| s.name == name && s.kind == kind)
+        .unwrap_or_else(|| panic!("no {kind:?} {name}"))
+}
+
+fn refs_to<'a>(out: &'a FrontendOutput, s: &Symbol) -> Vec<&'a Reference> {
+    out.references
+        .iter()
+        .filter(|r| matches!(&r.target, ReferenceTarget::Symbol { id } if *id == s.id))
+        .collect()
+}
+
+fn lines(refs: &[&Reference], kind: ReferenceKind) -> Vec<u32> {
+    let mut v: Vec<u32> = refs
+        .iter()
+        .filter(|r| r.kind == kind)
+        .map(|r| r.location.start.line())
+        .collect();
+    v.sort_unstable();
+    v
+}
+
+#[test]
+fn every_file_is_reported() {
+    let (_, out) = index();
+    let status = |p: &str| {
+        out.coverage
+            .entries
+            .iter()
+            .find(|e| e.path.as_str() == p)
+            .map(|e| e.status.clone())
+            .unwrap()
+    };
+    assert_eq!(status("rtl/counter.vhd"), CoverageStatus::Indexed);
+    assert!(matches!(
+        status("README.md"),
+        CoverageStatus::Skipped { .. }
+    ));
+    // The vendor component has no entity: not an analysis error, so the
+    // file is fully indexed; the instance is an unresolved reference.
+    assert_eq!(status("rtl/top.vhd"), CoverageStatus::Indexed);
+}
+
+#[test]
+fn declarations_keep_their_names_kinds_and_parents() {
+    let (_, out) = index();
+    let counter = symbol(&out, "counter", SymbolKind::Entity);
+    let q = symbol(&out, "q", SymbolKind::Port);
+    assert_eq!(q.parent.as_ref(), Some(&counter.id));
+    assert_eq!(q.location.start.line(), 16);
+    assert_eq!(
+        symbol(&out, "WIDTH", SymbolKind::Parameter).parent.as_ref(),
+        Some(&counter.id)
+    );
+    symbol(&out, "rtl", SymbolKind::Architecture);
+    symbol(&out, "cnt", SymbolKind::Net);
+    symbol(&out, "IDLE", SymbolKind::Parameter);
+    symbol(&out, "u_cnt", SymbolKind::Instance);
+    // Component ports repeat the entity's and are not symbols.
+    assert_eq!(
+        out.symbols
+            .iter()
+            .filter(|s| s.kind == SymbolKind::Port && s.name == "clk")
+            .count(),
+        2,
+        "clk of counter and of top only"
+    );
+}
+
+#[test]
+fn drivers_and_readers_are_told_apart() {
+    let (_, out) = index();
+    let cnt = symbol(&out, "cnt", SymbolKind::Net);
+    let r = refs_to(&out, cnt);
+    assert!(r.iter().all(|r| r.confidence == Confidence::Resolved));
+    assert_eq!(lines(&r, ReferenceKind::Drive), [27, 29]);
+    assert_eq!(lines(&r, ReferenceKind::Read), [29, 34]);
+
+    // count is driven through the output port q of u_cnt, and read on the
+    // right of the led assignment.
+    let count = symbol(&out, "count", SymbolKind::Net);
+    let r = refs_to(&out, count);
+    let drive: Vec<_> = r
+        .iter()
+        .filter(|r| r.kind == ReferenceKind::Drive)
+        .collect();
+    assert_eq!(drive.len(), 1);
+    assert_eq!(drive[0].location.start.line(), 41);
+    assert_eq!(
+        drive[0].detail.as_deref(),
+        Some("driven by output port q of u_cnt")
+    );
+    assert_eq!(lines(&r, ReferenceKind::Read), [59]);
+
+    // key is read through input ports.
+    let key = symbol(&out, "key", SymbolKind::Port);
+    let r = refs_to(&out, key);
+    assert!(
+        r.iter()
+            .any(|r| r.detail.as_deref() == Some("read by input port rst of u_cnt")),
+        "{r:#?}"
+    );
+    // led is driven by the concurrent assignment.
+    assert_eq!(
+        lines(
+            &refs_to(&out, symbol(&out, "led", SymbolKind::Port)),
+            ReferenceKind::Drive
+        ),
+        [59]
+    );
+    // The state register: driven in both branches, read by the case.
+    let state = symbol(&out, "state", SymbolKind::Net);
+    let r = refs_to(&out, state);
+    assert_eq!(lines(&r, ReferenceKind::Drive), [53, 54]);
+    assert_eq!(lines(&r, ReferenceKind::Read), [52]);
+}
+
+#[test]
+fn instances_link_to_entities_and_vendor_components_stay_unresolved() {
+    let (_, out) = index();
+    let counter = symbol(&out, "counter", SymbolKind::Entity);
+    let inst = lines(&refs_to(&out, counter), ReferenceKind::Instantiation);
+    assert_eq!(inst, [40, 43], "entity instance and component instance");
+    let comp = out
+        .references
+        .iter()
+        .find(|r| r.kind == ReferenceKind::Instantiation && r.location.start.line() == 43)
+        .unwrap();
+    assert!(comp.detail.as_deref().unwrap().contains("bound by default"));
+    let ram = out
+        .references
+        .iter()
+        .find(|r| matches!(&r.target, ReferenceTarget::Unresolved { name } if name == "altsyncram"))
+        .unwrap();
+    assert_eq!(ram.kind, ReferenceKind::Instantiation);
+    assert_eq!(ram.confidence, Confidence::Unresolved);
+    assert_eq!(ram.location.start.line(), 46);
+}
+
+#[test]
+fn unknown_libraries_are_unresolved_and_make_the_file_partial() {
+    let src = b"library altera_mf;\nuse altera_mf.altera_mf_components.all;\n\
+        entity e is end;\narchitecture a of e is begin end;\n"
+        .to_vec();
+    let input = input(&[("ip/e.vhd", src)]);
+    let out = VhdlFrontend::new().index(&input).unwrap();
+    assert_eq!(out.validate(&input), vec![]);
+    let CoverageStatus::Partial { reason } = &out.coverage.entries[0].status else {
+        panic!("{:?}", out.coverage.entries[0].status)
+    };
+    assert!(reason.contains("line 1"), "{reason}");
+    assert!(
+        out.references
+            .iter()
+            .any(|r| r.confidence == Confidence::Unresolved && r.detail.is_some()),
+        "{:#?}",
+        out.references
+    );
+}
+
+#[test]
+fn syntax_errors_are_partial_not_fatal() {
+    let input = input(&[
+        ("a.vhd", b"entity broken is port (x : in bit;\n".to_vec()),
+        ("b.vhd", b"entity fine is end;\n".to_vec()),
+    ]);
+    let out = VhdlFrontend::new().index(&input).unwrap();
+    assert_eq!(out.validate(&input), vec![]);
+    assert!(matches!(
+        out.coverage.entries[0].status,
+        CoverageStatus::Partial { .. }
+    ));
+    assert_eq!(out.coverage.entries[1].status, CoverageStatus::Indexed);
+    symbol(&out, "fine", SymbolKind::Entity);
+}

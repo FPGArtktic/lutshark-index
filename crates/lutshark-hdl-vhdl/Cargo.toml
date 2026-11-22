@@ -14,6 +14,7 @@ publish.workspace = true
 
 [dependencies]
 lutshark-model.workspace = true
+vhdl_lang.workspace = true
 
 [lints]
 workspace = true

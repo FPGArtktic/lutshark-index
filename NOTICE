@@ -21,5 +21,15 @@ crates/lutshark-pdf/fonts/ and, in container images, in
   Roboto, Copyright 2015 Google Inc., Apache License 2.0.
   Go Mono, Copyright (c) 2016 Bigelow & Holmes Inc., BSD-3-Clause.
 
+VHDL standard libraries read by the VHDL frontend, unmodified from
+rust_hdl v0.88.0 (in crates/lutshark-hdl-vhdl/vhdl_libraries/ and, in
+container images, in /usr/share/lutshark/vhdl_libraries/, each with its
+licence text):
+
+  std (standard, textio, env), rust_hdl, Copyright (c) 2018 Olof
+  Kraigher and contributors, Mozilla Public License 2.0.
+  ieee (IEEE 1076-2008 packages), Copyright 2019 IEEE P1076 WG Authors,
+  Apache License 2.0.
+
 External tools executed as separate processes (not linked) are listed in
 docs/admin/third-party.rst.

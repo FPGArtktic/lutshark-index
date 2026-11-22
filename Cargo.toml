@@ -54,6 +54,10 @@ http-body-util = "0.1"
 similar = { version = "3", default-features = false, features = ["std", "text"] }
 # Markdown rendering (no default features: no CLI, only the HTML writer).
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+# VHDL analysis for the VHDL frontend (ADR-0013): rust_hdl's vhdl_lang,
+# MPL-2.0, pure Rust, in process. Sources are handed over from memory; it
+# reads only the standard libraries shipped with lutshark.
+vhdl_lang = "0.88"
 # XML reader for Platform Designer .qsys files (ADR-0011). Pull parser
 # on the in-memory text: no DTD processing, no external entities, only
 # the predefined entities are decoded. No default features.

@@ -41,6 +41,9 @@ COPY --from=build /src/LICENSE /src/NOTICE /src/COMMERCIAL.md \
 # Licences of the fonts compiled into the binary for PDF reports.
 COPY --from=build /src/crates/lutshark-pdf/fonts/Roboto-LICENSE \
      /src/crates/lutshark-pdf/fonts/GoMono-LICENSE /usr/share/doc/lutshark/fonts/
+# VHDL standard libraries (std, ieee) read by the VHDL frontend, with
+# their licences (ADR-0013); owned by root, read-only for the server.
+COPY --from=build /src/crates/lutshark-hdl-vhdl/vhdl_libraries /usr/share/lutshark/vhdl_libraries
 COPY --from=build /src/config/container.toml /etc/lutshark/lutshark.toml
 COPY --from=build --chown=65532:65532 /out/var/lib/lutshark /var/lib/lutshark
 COPY --from=build --chown=65532:65532 /out/srv/lutshark /srv/lutshark
