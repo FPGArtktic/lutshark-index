@@ -182,7 +182,10 @@ pub(super) fn section(v: &Versions<'_>, lang: Language, old: &Side, new: &Side) 
         );
         return s;
     }
-    s.push_str("<div class=\"card code diff unified cdiff\"><table><tbody>");
+    s.push_str(
+        "<div class=\"card code diff unified cdiff\"><table>\
+         <colgroup><col class=\"lncol\"><col></colgroup><tbody>",
+    );
     rows(&mut s, v, v.from, lang, &ch.removed, "del");
     rows(&mut s, v, v.to, lang, &ch.added, "ins");
     s.push_str("</tbody></table></div>");

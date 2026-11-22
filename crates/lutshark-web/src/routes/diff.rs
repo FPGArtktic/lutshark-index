@@ -437,7 +437,7 @@ pub(super) async fn compare_page(
             let _ = write!(
                 body,
                 "<li><span class=\"tile change {cls}\">{sign}</span>\
-                 <a class=\"name\" href=\"{href}\">{path}</a>{cons}<span class=\"meta stat\">{stat_html}</span></li>",
+                 <a class=\"name\" href=\"{href}\">{path}</a><span class=\"meta stat\">{cons}{stat_html}</span></li>",
                 cons = constraints
                     .as_ref()
                     .map_or_else(String::new, constraint_badge),

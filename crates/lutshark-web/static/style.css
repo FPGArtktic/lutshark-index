@@ -1022,5 +1022,5 @@ a.st.inc { text-decoration: underline dotted; }
 /* Constraint changes on compare pages */
 .card.code.cdiff td.src { white-space: pre-wrap; overflow-wrap: anywhere; }
 .card.code.cdiff td.src code { white-space: pre-wrap; overflow-wrap: anywhere; }
-.badge.cons { margin-left: 8px; }
+.badge.cons { margin-right: 10px; }
 .badge.cons.partial { color: var(--warn); }
