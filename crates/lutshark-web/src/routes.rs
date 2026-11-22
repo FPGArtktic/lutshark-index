@@ -798,7 +798,10 @@ async fn coverage_page(
         return Html(page("Index completeness", &c, &body)).into_response();
     };
     let Ok(report) = state.store.coverage(&commit) else {
-        body.push_str(&empty_state(icon::COVERAGE, "Index completeness is not available."));
+        body.push_str(&empty_state(
+            icon::COVERAGE,
+            "Index completeness is not available.",
+        ));
         return Html(page("Index completeness", &c, &body)).into_response();
     };
     body.push_str(&coverage::project_html(
