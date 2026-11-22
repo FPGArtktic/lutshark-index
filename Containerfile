@@ -7,6 +7,31 @@
 #             --security-opt=no-new-privileges -p 127.0.0.1:8080:8080 lutshark-index
 # See docs/admin/container.rst.
 
+# ---- slang (Verilog/SystemVerilog elaboration, ADR-0003) -------------------
+# Built on bookworm like the runtime image, with libstdc++ linked statically
+# (the runtime image has glibc and libgcc only). slang needs CMake >= 3.28,
+# newer than bookworm's, so CMake comes from PyPI; the source is pinned by
+# its checksum. Its build downloads its own dependencies (fmt, Boost).
+FROM docker.io/library/rust:1-bookworm AS slang
+ARG SLANG_VERSION=12.2
+ARG SLANG_SHA256=29c8dee801e489e10f84ebc8a65b641bbcee18614fd183223b35e85c2461b6ab
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3-pip \
+ && rm -rf /var/lib/apt/lists/* \
+ && pip install --no-cache-dir --break-system-packages cmake==3.31.6
+WORKDIR /slang
+RUN curl -fsSL -o slang.tar.gz \
+      "https://github.com/MikePopoloski/slang/archive/refs/tags/v${SLANG_VERSION}.tar.gz" \
+ && echo "${SLANG_SHA256}  slang.tar.gz" | sha256sum -c - \
+ && tar -xzf slang.tar.gz \
+ && cmake -S "slang-${SLANG_VERSION}" -B build -DCMAKE_BUILD_TYPE=Release \
+      -DSLANG_INCLUDE_TESTS=OFF -DSLANG_INCLUDE_TOOLS=ON \
+      -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc" \
+ && cmake --build build -j"$(nproc)" --target slang_driver \
+ && cp build/bin/slang /usr/local/bin/slang \
+ && cp "slang-${SLANG_VERSION}/LICENSE" /slang/LICENSE \
+ && /usr/local/bin/slang --version
+
 # ---- build stage -----------------------------------------------------------
 FROM docker.io/library/rust:1-bookworm AS build
 
@@ -36,6 +61,9 @@ RUN mkdir -p /out/var/lib/lutshark /out/srv/lutshark/repos
 FROM gcr.io/distroless/cc-debian12:nonroot
 
 COPY --from=build /src/target/release/lutshark /usr/local/bin/lutshark
+# slang, run by the Verilog frontend inside its limited helper process.
+COPY --from=slang /usr/local/bin/slang /usr/local/bin/slang
+COPY --from=slang /slang/LICENSE /usr/share/doc/lutshark/slang-LICENSE
 COPY --from=build /src/LICENSE /src/NOTICE /src/COMMERCIAL.md \
      /src/THIRD-PARTY-NOTICES.html /usr/share/doc/lutshark/
 # Licences of the fonts compiled into the binary for PDF reports.

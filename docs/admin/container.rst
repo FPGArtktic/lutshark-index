@@ -53,9 +53,15 @@ Running
 
    podman run --rm --name lutshark \
        --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+       --tmpfs /tmp:size=1g,mode=1777 \
        -p 127.0.0.1:8080:8080 \
        -v ./lutshark.toml:/etc/lutshark/lutshark.toml:ro,Z \
        lutshark-index
+
+The root file system is read-only; ``/tmp`` is a small ``tmpfs`` because
+the Verilog frontend writes the files of a commit there for slang, in a
+private directory it removes afterwards (ADR-0003). Without it Verilog
+files are reported as failed.
 
 The image listens on ``0.0.0.0:8080`` inside the container. Publish the
 port on loopback only unless authentication is enabled.
@@ -77,6 +83,7 @@ Mount the certificate and key read-only and point ``[server.tls]`` at them:
 .. code-block:: sh
 
    podman run --rm --read-only --cap-drop=ALL \
+       --tmpfs /tmp:size=1g,mode=1777 \
        -p 8443:8443 \
        -v ./lutshark.toml:/etc/lutshark/lutshark.toml:ro,Z \
        -v ./tls:/etc/lutshark/tls:ro,Z \

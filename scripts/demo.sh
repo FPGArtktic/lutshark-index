@@ -122,6 +122,7 @@ say "starting $NAME"
 "$ENGINE" run -d --name "$NAME" \
     -p "127.0.0.1:$PORT:8080" \
     --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+    --tmpfs /tmp:size=1g,mode=1777 \
     -v "$ROOT/deploy/demo/lutshark-demo.toml:/etc/lutshark/lutshark.toml:ro,z" \
     -v "$REPOS:/srv/lutshark/repos:ro,z" \
     -v "$VOLUME:/var/lib/lutshark" \

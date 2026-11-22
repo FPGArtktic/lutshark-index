@@ -22,6 +22,10 @@ services:
         LUTSHARK_BUILD_COMMIT: ${LUTSHARK_BUILD_COMMIT:-unknown}
     restart: unless-stopped
     read_only: true
+    # Scratch space of the Verilog frontend: slang reads the files of a
+    # commit from a private directory below /tmp.
+    tmpfs:
+      - /tmp:size=1g,mode=1777
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     ports:

@@ -81,11 +81,17 @@ them stay unresolved in the index.
 External programs
 -----------------
 
-None. lutshark-index does not run any external program. The planned
-SystemVerilog backend may be a separate helper process (slang); if that is
-chosen (ADR-0003), it will be recorded here with its licence. External
-programs are not linked and therefore do not affect the licence of the
-binary.
+slang
+   Verilog/SystemVerilog compiler by Michael Popoloski, MIT licence
+   (``/usr/share/doc/lutshark/slang-LICENSE`` in the image). Version 12.2,
+   built from the source tarball pinned by checksum in the
+   ``Containerfile``; installed as ``/usr/local/bin/slang``. The Verilog
+   frontend runs it as a separate process inside its resource-limited
+   helper (ADR-0003); it is not linked into ``lutshark``.
+
+External programs are not linked and therefore do not affect the licence
+of the binary. lutshark runs no other program; in particular never
+``tclsh``, ``quartus_*`` or a shell on repository content.
 
 Documentation toolchain
 -----------------------

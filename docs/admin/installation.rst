@@ -92,6 +92,9 @@ Check three things:
    the same machine over ``http://localhost`` it works as is.
 ``server.source_url``
    The repository of the source you run (see step 3).
+``tmpfs: /tmp``
+   ``compose.yaml`` gives the read-only container a small ``/tmp``: the
+   Verilog frontend writes the files of a commit there for slang. Keep it.
 Port
    ``compose.yaml`` publishes ``127.0.0.1:8080``. Change the left-hand
    side of ``ports:`` if 8080 is taken, for example
