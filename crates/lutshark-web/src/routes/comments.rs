@@ -517,9 +517,10 @@ impl Layout<'_> {
             "<form class=\"thread new\" method=\"post\" action=\"/p/{}/comment\">\
              <input type=\"hidden\" name=\"commit\" value=\"{}\">\
              <input type=\"hidden\" name=\"path\" value=\"{}\">{}\
-             <div class=\"thead\">New comment on lines \
+             <div class=\"thead\">New comment on <code>{file}</code> lines \
              <input type=\"number\" name=\"start\" value=\"{start}\" min=\"1\" max=\"{count}\" required> to \
-             <input type=\"number\" name=\"end\" value=\"{end}\" min=\"1\" max=\"{count}\" required></div>\
+             <input type=\"number\" name=\"end\" value=\"{end}\" min=\"1\" max=\"{count}\" required> \
+             at commit <code>{short}</code> <span class=\"muted\">(the comment stays anchored to this commit)</span></div>\
              <textarea name=\"body\" required maxlength=\"{max}\" rows=\"4\" placeholder=\"Comment\u{2026}\" autofocus></textarea>\
              <div class=\"actions\"><button class=\"btn small\" type=\"submit\">Comment</button>\
              <a class=\"btn small ghost\" href=\"{cancel}\">Cancel</a>\
@@ -532,6 +533,8 @@ impl Layout<'_> {
             max = review::MAX_BODY_BYTES,
             cancel = escape(&format!("{}#L{start}", r.here)),
             who = escape(&who(r.user.as_deref())),
+            file = escape(r.path.as_str()),
+            short = escape(r.commit.short()),
         )
     }
 

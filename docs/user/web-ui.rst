@@ -63,7 +63,10 @@ Verilog/SystemVerilog, VHDL, the Tcl-based Quartus files (SDC, QSF, QIP,
 ``_hw.tcl``) and C/C++ (``.c .h .cpp .hpp .cc .cxx``: HLS sources, Nios
 II/V and HPS software); other text files are shown plain and binary files
 are not shown. Every identifier is a link to its identifier page, and every line
-number is a link to that line.
+number is a link to that line. Verilog macro uses (`` `CNT_WIDTH ``) link
+to the macro's page, and the file named by `` `include `` or ``#include``
+links to that file when it lies next to the including file (no include
+search paths are known).
 
 .. figure:: ../_static/screenshots/c-source.png
    :alt: C driver source of the neorv32 processor with syntax colouring

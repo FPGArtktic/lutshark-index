@@ -175,6 +175,14 @@ pub const KEYWORDS: &[&str] = &[
     "xor",
 ];
 
+/// The macro a directive token uses (`` `CNT_WIDTH `` -> `CNT_WIDTH`), or
+/// `None` for compiler directives such as `` `include ``.
+#[must_use]
+pub fn macro_use(token: &str) -> Option<&str> {
+    let name = token.strip_prefix('`')?;
+    (!name.is_empty() && !DIRECTIVES.contains(&name)).then_some(name)
+}
+
 /// Directives that are not macro uses.
 const DIRECTIVES: &[&str] = &[
     "define",

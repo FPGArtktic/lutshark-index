@@ -599,6 +599,18 @@ async fn source(
         .unwrap_or_default();
     let to_url = |p: &str| path_url(&info.name, &v.name, p);
     let raw = |p: &str| super::raw::raw_url(&info.name, &v.name, p);
+    // An included file is linked only if it exists next to the file that
+    // includes it (no include search paths are known).
+    let include = |name: &str| -> Option<String> {
+        let file = path.as_ref()?.as_str();
+        let dir = file.rfind('/').map_or("", |i| &file[..=i]);
+        let target = crate::platform::join(dir, name)?;
+        let rp = RepoPath::new(target.clone()).ok()?;
+        info.repo
+            .read_file(&v.commit, &rp)
+            .ok()
+            .map(|_| path_url(&info.name, &v.name, &target))
+    };
     let history = match &view {
         View::File(_, h) => Some(h.clone()),
         View::Dir(..) => None,
@@ -706,6 +718,7 @@ async fn source(
                             &bytes,
                             marks.as_ref(),
                             review.as_ref(),
+                            &include,
                         )
                     )
                 }
@@ -743,6 +756,7 @@ async fn source(
                             &bytes,
                             marks.as_ref(),
                             review.as_ref(),
+                            &include,
                         )
                     )
                 }
@@ -763,6 +777,7 @@ async fn source(
                         &bytes,
                         marks.as_ref(),
                         review.as_ref(),
+                        &include,
                     )
                 )
             }
@@ -1001,6 +1016,18 @@ pub(super) fn code_lines(
     text: &str,
     link: &dyn Fn(&str) -> String,
 ) -> Vec<String> {
+    code_lines_with(lang, text, link, &|_| None)
+}
+
+/// [`code_lines`], with Verilog macro uses linked to their identifier page
+/// and the file of an `` `include ``/`#include` linked when `include`
+/// resolves it.
+pub(super) fn code_lines_with(
+    lang: Option<Language>,
+    text: &str,
+    link: &dyn Fn(&str) -> String,
+    include: &dyn Fn(&str) -> Option<String>,
+) -> Vec<String> {
     let Some(toks) = lang.and_then(|l| lutshark_lexical::highlight(l, text)) else {
         return text
             .split('\n')
@@ -1008,7 +1035,24 @@ pub(super) fn code_lines(
             .collect();
     };
     let mut lines = vec![String::new()];
+    let mut after_include = false;
     for t in toks {
+        let raw = t.text(text);
+        // The file name after `include / #include, linked if it resolves.
+        let target = if after_include && t.kind == TokKind::Str {
+            let name = raw.trim_matches(|c| matches!(c, '"' | '<' | '>'));
+            include(name)
+        } else {
+            None
+        };
+        if t.kind != TokKind::Space {
+            after_include = t.kind == TokKind::Directive
+                && (raw == "`include" || raw.trim_start_matches('#').trim() == "include");
+        }
+        // A Verilog macro use links to the macro like an identifier.
+        let macro_name = (t.kind == TokKind::Directive)
+            .then(|| lutshark_lexical::verilog::macro_use(raw))
+            .flatten();
         let class = match t.kind {
             TokKind::Ident => "id",
             TokKind::Keyword => "kw",
@@ -1029,7 +1073,21 @@ pub(super) fn code_lines(
             let Some(cur) = lines.last_mut() else {
                 continue;
             };
-            if class == "id" {
+            if let Some(url) = &target {
+                let _ = write!(
+                    cur,
+                    "<a class=\"st inc\" href=\"{}\" title=\"open the included file\">{}</a>",
+                    escape(url),
+                    escape(seg)
+                );
+            } else if let Some(m) = macro_name {
+                let _ = write!(
+                    cur,
+                    "<a class=\"dr\" href=\"{}\">{}</a>",
+                    escape(&link(m)),
+                    escape(seg)
+                );
+            } else if class == "id" {
                 let _ = write!(
                     cur,
                     "<a class=\"id\" href=\"{}\">{}</a>",
@@ -1142,6 +1200,7 @@ fn render_file(
     bytes: &[u8],
     marks: Option<&Marks>,
     review: Option<&super::comments::FileReview>,
+    include: &dyn Fn(&str) -> Option<String>,
 ) -> String {
     let language = path.and_then(Language::from_path);
     let lang = language
@@ -1159,7 +1218,12 @@ fn render_file(
     }
     let text = String::from_utf8_lossy(bytes);
     let lossy = matches!(text, std::borrow::Cow::Owned(_));
-    let lines = code_lines(language, &text, &|name| ident_url(project, version, name));
+    let lines = code_lines_with(
+        language,
+        &text,
+        &|name| ident_url(project, version, name),
+        include,
+    );
     let count = if text.ends_with('\n') {
         lines.len().saturating_sub(1)
     } else {
@@ -1414,6 +1478,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn includes_and_macro_uses_are_links() {
+        let src = "`include \"defs.vh\"\n`include \"missing.vh\"\nwire [`CNT_WIDTH-1:0] c;\n`timescale 1ns/1ps\n";
+        let lines = code_lines_with(
+            Some(Language::Verilog),
+            src,
+            &|n| format!("/ident/{n}"),
+            &|name| (name == "defs.vh").then(|| "/src/defs.vh".to_owned()),
+        );
+        assert!(
+            lines[0].contains("<a class=\"st inc\" href=\"/src/defs.vh\""),
+            "{}",
+            lines[0]
+        );
+        assert!(!lines[1].contains("class=\"st inc\""), "{}", lines[1]);
+        assert!(
+            lines[2].contains("<a class=\"dr\" href=\"/ident/CNT_WIDTH\">`CNT_WIDTH</a>"),
+            "{}",
+            lines[2]
+        );
+        assert!(!lines[3].contains("<a class=\"dr\""), "{}", lines[3]);
+    }
+
+    #[test]
     fn dates_are_utc_civil_dates() {
         assert_eq!(date(0), "1970-01-01");
         assert_eq!(date(951_782_400), "2000-02-29");
@@ -1443,7 +1530,15 @@ mod tests {
     #[test]
     fn marked_lines_get_a_class_a_chip_and_a_ruler_tick() {
         let m = marks(&[(2, true), (4, false)]);
-        let html = render_file("p", "latest", None, b"a\nb\nc\nd\n", Some(&m), None);
+        let html = render_file(
+            "p",
+            "latest",
+            None,
+            b"a\nb\nc\nd\n",
+            Some(&m),
+            None,
+            &|_| None,
+        );
         assert!(html.contains("<tr id=\"L2\" class=\"mark-def\">"), "{html}");
         assert!(html.contains("<tr id=\"L4\" class=\"mark-ref\">"), "{html}");
         assert!(html.contains("<tr id=\"L1\"><td"), "{html}");
@@ -1489,6 +1584,7 @@ mod tests {
             b"a\nb\nc\nd\ne\nf\ng\nh\ni\n",
             Some(&m),
             None,
+            &|_| None,
         );
         assert!(
             html.contains("<tr id=\"L4\" class=\"mark-ref mark-at\">"),
@@ -1514,6 +1610,7 @@ mod tests {
             b"a\nb\nc\nd\ne\nf\ng\nh\ni\n",
             Some(&m),
             None,
+            &|_| None,
         );
         assert!(
             html.contains("<span class=\"step off\">\u{25b6}</span>"),
@@ -1539,10 +1636,13 @@ mod tests {
 
     #[test]
     fn file_view_escapes_and_numbers_lines() {
-        let html = render_file("p", "latest", None, b"<script>\nx\n", None, None);
+        let html = render_file("p", "latest", None, b"<script>\nx\n", None, None, &|_| None);
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains("id=\"L2\""));
         assert!(!html.contains("id=\"L3\""));
-        assert!(render_file("p", "latest", None, b"a\0b", None, None).contains("Binary file"));
+        assert!(
+            render_file("p", "latest", None, b"a\0b", None, None, &|_| None)
+                .contains("Binary file")
+        );
     }
 }

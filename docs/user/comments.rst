@@ -27,8 +27,9 @@ Writing a comment
 -----------------
 
 1. Open the file in the version you are reviewing.
-2. Move the pointer over a line number and click **+**. A form opens below
-   the line, with the line range prefilled; change *to* for a range.
+2. Click the **+** next to a line number (faint on every line, full colour
+   under the pointer). A form opens below the line, with the file, the line
+   range and the commit it will be anchored to; change *to* for a range.
 3. Write the comment and click **Comment**.
 
 The comment is anchored to the commit you were looking at, even if you

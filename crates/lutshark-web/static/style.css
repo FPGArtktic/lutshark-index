@@ -810,10 +810,10 @@ article.markdown td img, article.markdown th img { width: 100%; min-width: 160px
   color: var(--accent-text);
   font-weight: 700;
   line-height: 1.3;
-  visibility: hidden;
+  opacity: .18;
 }
 .card.code tr:hover td.ln a.addc,
-.card.code td.ln a.addc:focus { visibility: visible; text-decoration: none; }
+.card.code td.ln a.addc:focus { opacity: 1; text-decoration: none; }
 .card.code tr.thread-row td { padding: 6px 12px 10px; background: var(--surface-2); font-family: var(--sans); font-size: .92rem; white-space: normal; }
 .card.code tr.thread-row[id] { scroll-margin-top: 84px; }
 
@@ -1014,3 +1014,4 @@ details.levels dd { margin: 0; color: var(--muted); }
 table.grid td code { overflow-wrap: anywhere; }
 .evaluated tr.exp code { white-space: pre-wrap; overflow-wrap: anywhere; }
 h3.refsection { margin: 18px 0 8px; font-size: .95rem; }
+a.st.inc { text-decoration: underline dotted; }
