@@ -12,7 +12,10 @@
 //! output of another frontend, if there is exactly one. The link is
 //! `heuristic`: the binding is by name only, without elaboration or
 //! library mapping, and the detail says so. Anything else stays
-//! unresolved.
+//! unresolved; in particular an instantiation whose own frontend declares
+//! a unit of that name is left alone: it is unresolved for a reason of
+//! that frontend (several declarations, ADR-0003, ADR-0014), and a unit
+//! of another language is no answer to it.
 
 use std::collections::BTreeMap;
 
@@ -42,12 +45,14 @@ pub(crate) fn link(outputs: &mut [FrontendOutput]) {
             let ReferenceTarget::Unresolved { name } = &r.target else {
                 continue;
             };
-            let others: Vec<&(usize, SymbolId, String)> = units
+            let all = units
                 .get(&name.to_lowercase())
-                .into_iter()
-                .flatten()
-                .filter(|(other, _, _)| *other != oi)
-                .collect();
+                .map_or(&[][..], Vec::as_slice);
+            if all.iter().any(|(other, _, _)| *other == oi) {
+                continue;
+            }
+            let others: Vec<&(usize, SymbolId, String)> =
+                all.iter().filter(|(other, _, _)| *other != oi).collect();
             if let [(_, id, what)] = others.as_slice() {
                 r.detail = Some(format!(
                     "no declaration in this language; linked by name to the {what} \
@@ -153,6 +158,23 @@ mod tests {
         vhdl.symbols.push(entity("div", "rtl/a.vhd"));
         vhdl.symbols.push(entity("div", "rtl/b.vhd"));
         let mut outputs = vec![lexical, vhdl];
+        link(&mut outputs);
+        assert_eq!(outputs[0].references[0].confidence, Confidence::Unresolved);
+    }
+
+    #[test]
+    fn an_instance_ambiguous_in_its_own_language_is_not_linked_elsewhere() {
+        // neorv32: two VHDL neorv32_imem entities make the VHDL instance
+        // unresolved; the Verilog module of that name is no answer.
+        let mut vhdl = out("hdl-vhdl");
+        vhdl.symbols.push(entity("imem", "core/imem.vhd"));
+        vhdl.symbols.push(entity("imem", "ice40/imem.vhd"));
+        vhdl.references.push(inst("imem"));
+        let mut verilog = out("hdl-verilog");
+        let mut module = entity("imem", "verilog/imem.v");
+        module.kind = SymbolKind::Module;
+        verilog.symbols.push(module);
+        let mut outputs = vec![vhdl, verilog];
         link(&mut outputs);
         assert_eq!(outputs[0].references[0].confidence, Confidence::Unresolved);
     }
