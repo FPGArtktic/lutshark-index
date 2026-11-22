@@ -426,6 +426,10 @@ async fn compare_shows_commit_messages_and_authors() {
         !file.contains("Commits that changed this file"),
         "top.sdc did not change"
     );
+    assert!(
+        !file.contains("Constraint changes"),
+        "an unchanged file has no constraint changes to list"
+    );
 }
 
 #[tokio::test]

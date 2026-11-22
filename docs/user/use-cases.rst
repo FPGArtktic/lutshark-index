@@ -252,7 +252,9 @@ What changed between two releases?
       The version panel of a directory.
 
 2. The comparison lists the commits in between (title, author, date) and
-   every added, deleted or modified file with its line counts.
+   every added, deleted or modified file with its line counts; constraint
+   files also with the number of Quartus commands added and removed after
+   evaluation in the Tcl sandbox.
 
    .. figure:: ../_static/screenshots/compare.png
       :alt: Comparison of v1.0 and latest with two commits and five
@@ -270,6 +272,11 @@ What changed between two releases?
       :width: 100%
 
       Side by side, with only the commits that changed this file.
+
+4. For an SDC or QSF file, read *Constraint changes* first: the clocks,
+   pin assignments and timing exceptions that differ, with variables and
+   loops expanded, so a one-line edit of a variable is seen with all the
+   constraints it changes.
 
 Is the index complete?
 ----------------------

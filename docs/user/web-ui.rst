@@ -332,12 +332,29 @@ message, author, e-mail, date and parent instead. The page lists every
 added, deleted and modified file with the number of added and removed
 lines.
 
+Constraint files (``.sdc``, ``.qsf``, ``.qip``, ``_hw.tcl``) are also
+compared by what they tell Quartus: both versions are evaluated in the Tcl
+sandbox and the expanded commands are compared, regardless of order and
+line. The list marks each such file with *constraints +n −m* (or
+*constraints unchanged* when only comments or layout changed), and the
+summary line adds the totals. A ``?`` and "some only partially evaluated"
+mean that one version had calls the sandbox did not execute or that
+failed; constraints those calls would have set are not compared.
+
 Opening a file shows a graphical diff with syntax colouring, clickable
 identifiers and line numbers that link to the file in that version. It
 lists only the commits of the range that changed this file, and its
 version panels offer only such commits. Unchanged stretches are folded;
 *Whole file* shows everything. Binary and very large files are reported
 but not compared line by line.
+
+For a constraint file, *Constraint changes* above the text diff lists the
+commands only in the base version (−) and only in the compared one (+),
+as the *Evaluated* view shows them: a changed ``set clk_period 10`` shows
+up as the ``create_clock`` lines it changes, a ``foreach`` as the calls it
+expands to. Line numbers open the line that issued the command, in that
+version. When either version was only partially evaluated the section
+says so instead of claiming that nothing changed.
 
 .. figure:: ../_static/screenshots/diff-split.png
    :alt: Side-by-side diff of blinky_top.v

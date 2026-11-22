@@ -309,8 +309,13 @@ fn header(
     )
 }
 
-/// A changed file and its added/removed line counts, if computed.
-type ChangeStat = (lutshark_git::Change, Option<(usize, usize)>);
+/// A changed file, its added/removed line counts and, for a Quartus Tcl
+/// file, its constraint changes, if computed.
+type ChangeStat = (
+    lutshark_git::Change,
+    Option<(usize, usize)>,
+    Option<super::cdiff::Changes>,
+);
 
 #[allow(clippy::too_many_lines)] // load, then render the change list in one place
 pub(super) async fn compare_page(
@@ -341,23 +346,30 @@ pub(super) async fn compare_page(
                 changes
                     .into_iter()
                     .map(|c| {
-                        let line_stats = if with_stats {
-                            let repo_path = RepoPath::new(c.path.clone()).ok();
-                            let read = |commit| {
-                                repo_path
-                                    .as_ref()
-                                    .and_then(|p| info.repo.read_file(commit, p).ok())
-                                    .unwrap_or_default()
-                            };
-                            match c.kind {
-                                ChangeKind::Added => stat(&[], &read(&to)),
-                                ChangeKind::Deleted => stat(&read(&from), &[]),
-                                ChangeKind::Modified => stat(&read(&from), &read(&to)),
-                            }
-                        } else {
-                            None
+                        if !with_stats {
+                            return (c, None, None);
+                        }
+                        let repo_path = RepoPath::new(c.path.clone()).ok();
+                        let read = |commit| {
+                            repo_path
+                                .as_ref()
+                                .and_then(|p| info.repo.read_file(commit, p).ok())
+                                .unwrap_or_default()
                         };
-                        (c, line_stats)
+                        let (old, new) = match c.kind {
+                            ChangeKind::Added => (None, Some(read(&to))),
+                            ChangeKind::Deleted => (Some(read(&from)), None),
+                            ChangeKind::Modified => (Some(read(&from)), Some(read(&to))),
+                        };
+                        let line_stats = stat(
+                            old.as_deref().unwrap_or_default(),
+                            new.as_deref().unwrap_or_default(),
+                        );
+                        let constraints = repo_path
+                            .as_ref()
+                            .and_then(|p| constraint_sides(p, old.as_deref(), new.as_deref()))
+                            .map(|(_, o, n)| super::cdiff::compare(&o, &n));
+                        (c, line_stats, constraints)
                     })
                     .collect::<Vec<_>>(),
                 range,
@@ -379,17 +391,18 @@ pub(super) async fn compare_page(
     c.principal = Some(&principal);
     let (adds, dels): (usize, usize) = changes
         .iter()
-        .filter_map(|(_, s)| *s)
+        .filter_map(|(_, s, _)| *s)
         .fold((0, 0), |(a, d), (x, y)| (a + x, d + y));
     let mut body = header(&pair.info, &pair, None, "", None);
     let _ = write!(
         body,
         "<p class=\"subtitle\"><code>{}</code> &rarr; <code>{}</code> &middot; {} file{} changed &middot; \
-         <span class=\"plus\">+{adds}</span> <span class=\"minus\">&minus;{dels}</span></p>",
+         <span class=\"plus\">+{adds}</span> <span class=\"minus\">&minus;{dels}</span>{}</p>",
         escape(&version_label(&pair.from)),
         escape(&version_label(&pair.to)),
         changes.len(),
         if changes.len() == 1 { "" } else { "s" },
+        constraint_summary(&changes),
     );
     body.push_str(&commits_html(&pair.info, &range, None));
     if !changes.is_empty() {
@@ -406,7 +419,7 @@ pub(super) async fn compare_page(
         ));
     } else {
         body.push_str("<ul class=\"card list changes\">");
-        for (ch, stats) in &changes {
+        for (ch, stats, constraints) in &changes {
             let (cls, sign) = match ch.kind {
                 ChangeKind::Added => ("added", "+"),
                 ChangeKind::Deleted => ("deleted", "&minus;"),
@@ -424,7 +437,10 @@ pub(super) async fn compare_page(
             let _ = write!(
                 body,
                 "<li><span class=\"tile change {cls}\">{sign}</span>\
-                 <a class=\"name\" href=\"{href}\">{path}</a><span class=\"meta stat\">{stat_html}</span></li>",
+                 <a class=\"name\" href=\"{href}\">{path}</a>{cons}<span class=\"meta stat\">{stat_html}</span></li>",
+                cons = constraints
+                    .as_ref()
+                    .map_or_else(String::new, constraint_badge),
                 href = escape(&compare_url(
                     &pair.info.name,
                     &pair.from.name,
@@ -437,6 +453,54 @@ pub(super) async fn compare_page(
         body.push_str("</ul>");
     }
     Html(page("Compare", &c, &body)).into_response()
+}
+
+/// Constraint commands added and removed over all changed Quartus Tcl
+/// files, for the subtitle; empty if none was compared.
+fn constraint_summary(changes: &[ChangeStat]) -> String {
+    let compared: Vec<&super::cdiff::Changes> =
+        changes.iter().filter_map(|(_, _, c)| c.as_ref()).collect();
+    if compared.is_empty() {
+        return String::new();
+    }
+    let (add, del) = compared
+        .iter()
+        .map(|c| c.counts())
+        .fold((0, 0), |(a, d), (x, y)| (a + x, d + y));
+    let files = compared.iter().filter(|c| c.counts() != (0, 0)).count();
+    format!(
+        " &middot; constraint commands <span class=\"plus\">+{add}</span> \
+         <span class=\"minus\">&minus;{del}</span> in {files} of {} constraint file{}{}",
+        compared.len(),
+        if compared.len() == 1 { "" } else { "s" },
+        if compared.iter().all(|c| c.complete()) {
+            ""
+        } else {
+            " (some only partially evaluated)"
+        }
+    )
+}
+
+/// Badge next to a changed Quartus Tcl file: its constraint changes.
+fn constraint_badge(c: &super::cdiff::Changes) -> String {
+    let (add, del) = c.counts();
+    let (class, title) = if c.complete() {
+        ("badge cons", "Commands after evaluation in the Tcl sandbox")
+    } else {
+        (
+            "badge cons partial",
+            "Commands after evaluation in the Tcl sandbox; some calls were not executed or failed",
+        )
+    };
+    let text = if add + del == 0 {
+        "constraints unchanged".to_owned()
+    } else {
+        format!("constraints +{add} &minus;{del}")
+    };
+    format!(
+        "<span class=\"{class}\" title=\"{title}\">{text}{}</span>",
+        if c.complete() { "" } else { " ?" }
+    )
 }
 
 /// A five-block bar like GitHub's diffstat.
@@ -509,10 +573,12 @@ pub(super) async fn file_diff_page(
             Err(e) => Err(e),
         };
         let range = info.repo.commits_between(&from, &to, MAX_RANGE)?;
-        Ok::<_, GitError>((read(&from)?, read(&to)?, range))
+        let (old, new) = (read(&from)?, read(&to)?);
+        let sides = constraint_sides(&p, old.as_deref(), new.as_deref());
+        Ok::<_, GitError>((old, new, range, sides))
     })
     .await;
-    let (old, new, range) = match loaded {
+    let (old, new, range, sides) = match loaded {
         Ok(Ok(x)) => x,
         Ok(Err(e)) => return not_found(&state, &headers, &principal, &e.to_string()),
         Err(e) => {
@@ -545,6 +611,16 @@ pub(super) async fn file_diff_page(
     );
     let mut body = header(&pair.info, &pair, Some(path.as_str()), "", Some(&history));
     body.push_str(&commits_html(&pair.info, &range, Some(&history)));
+    if let Some((lang, o, n)) = &sides {
+        let versions = super::cdiff::Versions {
+            project: &pair.info.name,
+            from: &pair.from.name,
+            to: &pair.to.name,
+            path: path.as_str(),
+        };
+        body.push_str(&super::cdiff::section(&versions, *lang, o, n));
+        body.push_str("<h2 class=\"section\">Text changes</h2>");
+    }
     body.push_str(&toggles);
 
     let old_b = old.unwrap_or_default();
@@ -691,6 +767,26 @@ pub(super) async fn file_diff_page(
     Html(page(path.as_str(), &ctx, &body)).into_response()
 }
 
+/// Both versions of a Quartus Tcl file evaluated in the sandbox, if the
+/// file is one, changed, and both sides are small text (an absent side
+/// issues no commands).
+fn constraint_sides(
+    path: &RepoPath,
+    old: Option<&[u8]>,
+    new: Option<&[u8]>,
+) -> Option<(Language, super::cdiff::Side, super::cdiff::Side)> {
+    let lang = Language::from_path(path).filter(|l| lutshark_tcl::dialect(*l).is_some())?;
+    let (a, b) = (old.unwrap_or_default(), new.unwrap_or_default());
+    if old == new || a.len() + b.len() > MAX_DIFF_BYTES || !is_text(a) || !is_text(b) {
+        return None;
+    }
+    let side = |bytes: Option<&[u8]>| {
+        let text = bytes.map(String::from_utf8_lossy);
+        super::cdiff::Side::evaluate(path, lang, text.as_deref())
+    };
+    Some((lang, side(old), side(new)))
+}
+
 fn num(src: &dyn Fn(usize) -> String, i: usize) -> String {
     format!(
         "<td class=\"ln\"><a href=\"{}\">{}</a></td>",
@@ -710,6 +806,46 @@ fn cell(html: &str, class: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn constraint_changes_are_counted_for_tcl_files_only() {
+        let sdc = RepoPath::new("t.sdc").unwrap();
+        let v = RepoPath::new("t.v").unwrap();
+        let (base, next): (&[u8], &[u8]) = (
+            b"set p 10\ncreate_clock -period $p [get_ports clk]\n",
+            b"set p 8\ncreate_clock -period $p [get_ports clk]\n",
+        );
+        assert!(constraint_sides(&v, Some(base), Some(next)).is_none());
+        assert!(constraint_sides(&sdc, Some(base), Some(base)).is_none());
+        let (_, old, new) = constraint_sides(&sdc, Some(base), Some(next)).unwrap();
+        let ch = super::super::cdiff::compare(&old, &new);
+        assert_eq!(ch.counts(), (1, 1));
+        assert_eq!(
+            constraint_badge(&ch),
+            "<span class=\"badge cons\" title=\"Commands after evaluation in the Tcl sandbox\">\
+             constraints +1 &minus;1</span>"
+        );
+        let (_, old, new) = constraint_sides(&sdc, None, Some(b"mystery x\n")).unwrap();
+        let partial = super::super::cdiff::compare(&old, &new);
+        assert!(constraint_badge(&partial).contains("constraints unchanged ?"));
+        let change = |c| {
+            (
+                lutshark_git::Change {
+                    path: "t.sdc".to_owned(),
+                    kind: ChangeKind::Modified,
+                },
+                None,
+                Some(c),
+            )
+        };
+        let summary = constraint_summary(&[change(ch), change(partial)]);
+        assert!(summary.contains("+1</span>"), "{summary}");
+        assert!(summary.contains("in 1 of 2 constraint files"), "{summary}");
+        assert!(
+            summary.contains("some only partially evaluated"),
+            "{summary}"
+        );
+    }
 
     #[test]
     fn stat_counts_lines() {

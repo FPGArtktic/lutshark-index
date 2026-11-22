@@ -25,6 +25,7 @@ const MAX_LIMIT: usize = 500;
 const DEFAULT_LIMIT: usize = 50;
 
 mod browse;
+mod cdiff;
 mod comments;
 mod coverage;
 mod diff;
