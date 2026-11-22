@@ -260,6 +260,14 @@ substituted (``$clk_period`` becomes ``16.000``), ``foreach``/``for`` loops
 unrolled into one command per port, calls from procedures marked with the
 call site, unknown commands and Tcl errors.
 
+When a command was not executed (the sandbox does not know it) or a Tcl
+error occurred, the view says *Partially evaluated*: it names each unknown
+command with its number of calls and first line, links the first error,
+and states that the constraints those calls would have set are missing
+from the index. *Show only the lines with problems* hides the rest.
+Repeated calls of the same unknown command on one line (in a loop) are
+shown once, with their count.
+
 .. figure:: ../_static/screenshots/tcl-evaluated.png
    :alt: Evaluated view of blinky.sdc with substituted variables and
          unrolled loops

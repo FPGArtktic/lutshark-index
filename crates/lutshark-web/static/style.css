@@ -1012,3 +1012,4 @@ details.levels dd { margin: 0; color: var(--muted); }
 .alert.note { border-color: var(--warn); color: var(--text); }
 .badge.prov { border-style: dashed; font-weight: 500; }
 table.grid td code { overflow-wrap: anywhere; }
+.evaluated tr.exp code { white-space: pre-wrap; overflow-wrap: anywhere; }

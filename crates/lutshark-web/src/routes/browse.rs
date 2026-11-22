@@ -339,6 +339,10 @@ pub(super) struct ViewParams {
     /// Lines to open a review thread on (`N` or `N-M`).
     #[serde(default)]
     comment: String,
+    /// `problems`: the Evaluated view shows only lines with unknown
+    /// commands or Tcl errors.
+    #[serde(default)]
+    only: String,
 }
 
 /// Lines of one file that declare or reference a marked identifier.
@@ -677,10 +681,13 @@ async fn source(
                     if evaluated { " class=\"active\"" } else { "" },
                 );
                 if evaluated {
+                    let only = params.only == "problems";
                     let text = String::from_utf8_lossy(&bytes).into_owned();
                     let (p, n, ver) = (path.clone(), info.name.clone(), v.name.clone());
                     let html = tokio::task::spawn_blocking(move || {
-                        p.map_or_else(String::new, |p| render_evaluated(&n, &ver, &p, lang, &text))
+                        p.map_or_else(String::new, |p| {
+                            super::evaluated::render(&n, &ver, &p, lang, &text, only)
+                        })
                     })
                     .await
                     .unwrap_or_default();
@@ -950,102 +957,6 @@ fn render_dir(
         );
     }
     s.push_str("</ul>");
-    s
-}
-
-/// The "Evaluated" view of a Quartus Tcl file: for every source line that
-/// did something in the sandbox, the commands as Quartus would see them,
-/// unknown commands (not executed) and Tcl errors.
-fn render_evaluated(
-    project: &str,
-    version: &str,
-    path: &RepoPath,
-    lang: Language,
-    text: &str,
-) -> String {
-    use std::collections::BTreeMap;
-
-    let eval = match lutshark_tcl::evaluate_file(path, lang, text) {
-        Ok(e) => e,
-        Err(e) => return empty_state(icon::FILE, &format!("The Tcl sandbox stopped: {e}")),
-    };
-    let link = |name: &str| ident_url(project, version, name);
-    let src = code_lines(Some(lang), text, &link);
-    // line -> rows (class, html)
-    let mut by_line: BTreeMap<u32, Vec<(&'static str, String)>> = BTreeMap::new();
-    let mut commands = 0usize;
-    for r in &eval.records {
-        let query =
-            lutshark_tcl::SubstituteCommand::find(&r.command).is_some_and(|c| c.returns_collection);
-        if !query {
-            commands += 1;
-        }
-        let rendered = lutshark_tcl::render(r);
-        let html = code_lines(Some(lang), &rendered, &link).concat();
-        let via = r.via.last().map_or(String::new(), |c| {
-            format!(
-                " <a class=\"via\" href=\"#L{0}\">via proc call, line {0}</a>",
-                c.start.line()
-            )
-        });
-        by_line.entry(r.location.start.line()).or_default().push((
-            if query { "query" } else { "cmd" },
-            format!("<code>{html}</code>{via}"),
-        ));
-    }
-    // A query is shown only where no command on the same line uses it.
-    for rows in by_line.values_mut() {
-        if rows.iter().any(|(c, _)| *c == "cmd") {
-            rows.retain(|(c, _)| *c != "query");
-        }
-    }
-    for (name, loc) in &eval.unknown_commands {
-        by_line.entry(loc.start.line()).or_default().push((
-            "unknown",
-            format!(
-                "not executed, unknown command: <code>{}</code>",
-                escape(name)
-            ),
-        ));
-    }
-    for (msg, loc) in &eval.errors {
-        by_line
-            .entry(loc.start.line())
-            .or_default()
-            .push(("error", format!("Tcl error: {}", escape(msg))));
-    }
-    let mut s = format!(
-        "<p class=\"subtitle\">{commands} command{} recorded &middot; {} unknown (not executed) &middot; {} error{} \
-         &middot; evaluated in the sandbox exactly as written, with variables, loops and procs expanded</p>",
-        if commands == 1 { "" } else { "s" },
-        eval.unknown_commands.len(),
-        eval.errors.len(),
-        if eval.errors.len() == 1 { "" } else { "s" },
-    );
-    if by_line.is_empty() {
-        s.push_str(&empty_state(
-            icon::FILE,
-            "This file issues no Quartus commands.",
-        ));
-        return s;
-    }
-    s.push_str("<div class=\"card code evaluated\"><table><tbody>");
-    for (line, rows) in &by_line {
-        let idx = usize::try_from(*line).unwrap_or(1).saturating_sub(1);
-        let _ = write!(
-            s,
-            "<tr id=\"L{line}\" class=\"srcline\"><td class=\"ln\"><a href=\"{}#L{line}\">{line}</a></td><td class=\"src\">{}</td></tr>",
-            escape(&path_url(project, version, path.as_str())),
-            src.get(idx).map_or("", String::as_str)
-        );
-        for (class, html) in rows {
-            let _ = write!(
-                s,
-                "<tr class=\"exp {class}\"><td class=\"ln\"></td><td class=\"src\"><span class=\"arrow\">&#8627;</span>{html}</td></tr>"
-            );
-        }
-    }
-    s.push_str("</tbody></table></div>");
     s
 }
 

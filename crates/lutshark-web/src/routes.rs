@@ -28,6 +28,7 @@ mod browse;
 mod comments;
 mod coverage;
 mod diff;
+mod evaluated;
 mod findings;
 mod raw;
 mod refs;
