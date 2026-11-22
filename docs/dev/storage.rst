@@ -112,8 +112,9 @@ comments (:doc:`/user/comments`, ADR-0008) in the same database. A
 the text of those lines. Everything done to a thread is a
 ``review_event`` row: ``comment``, ``edit`` and ``delete`` (naming the
 comment, which is the id of the event that posted it), ``resolve``,
-``reopen`` and ``classify`` (a finding's verdict and components as JSON in
-``data``, schema version 3, ADR-0009). The state a reader sees (current
+``reopen`` and ``classify`` (a finding's verdict, components and, when
+written, the evaluator's rationale as JSON in ``data``, schema version 3,
+ADR-0009; events written before rationales existed read as having none). The state a reader sees (current
 texts, deleted comments, resolved or open, the current finding) is derived
 from the events in id order by ``Thread::comments``,
 ``Thread::resolution`` and ``Thread::finding``.

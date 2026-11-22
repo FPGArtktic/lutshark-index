@@ -115,6 +115,10 @@ pub enum Action {
         verdict: Option<Verdict>,
         /// Components the finding is evidence for, as tagged.
         components: Vec<ComponentRef>,
+        /// Why: the evaluator's rationale for verdict and components
+        /// (empty if none was written).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        rationale: String,
     },
 }
 
@@ -183,6 +187,8 @@ pub struct Finding {
     pub verdict: Option<Verdict>,
     /// Tagged components.
     pub components: Vec<ComponentRef>,
+    /// The evaluator's rationale, empty if none was written.
+    pub rationale: String,
     /// When and by whom it was last classified.
     pub classified: Stamp,
 }
@@ -325,11 +331,13 @@ impl Thread {
             if let Action::Classify {
                 verdict,
                 components,
+                rationale,
             } = &e.action
             {
                 state = (verdict.is_some() || !components.is_empty()).then(|| Finding {
                     verdict: *verdict,
                     components: components.clone(),
+                    rationale: rationale.clone(),
                     classified: Stamp {
                         at: e.at,
                         actor: e.actor.clone(),
@@ -457,7 +465,8 @@ pub fn check_action(thread: &Thread, action: &Action) -> Result<(), StoreError> 
         Action::Classify {
             verdict,
             components,
-        } => check_classification(thread, *verdict, components),
+            rationale,
+        } => check_classification(thread, *verdict, components, rationale),
     }
 }
 
@@ -465,7 +474,13 @@ fn check_classification(
     thread: &Thread,
     verdict: Option<Verdict>,
     components: &[ComponentRef],
+    rationale: &str,
 ) -> Result<(), StoreError> {
+    if rationale.len() > MAX_BODY_BYTES {
+        return Err(rejected(format!(
+            "a rationale has at most {MAX_BODY_BYTES} bytes"
+        )));
+    }
     if components.len() > MAX_COMPONENTS {
         return Err(rejected(format!(
             "a finding has at most {MAX_COMPONENTS} components"
@@ -489,7 +504,7 @@ fn check_classification(
     }
     let current = thread.finding();
     let unchanged = match &current {
-        Some(f) => f.verdict == verdict && f.components == components,
+        Some(f) => f.verdict == verdict && f.components == components && f.rationale == rationale,
         None => verdict.is_none() && components.is_empty(),
     };
     if unchanged {
@@ -677,6 +692,7 @@ mod tests {
         Action::Classify {
             verdict,
             components: ids.iter().map(|i| adv(i)).collect(),
+            rationale: String::new(),
         }
     }
 

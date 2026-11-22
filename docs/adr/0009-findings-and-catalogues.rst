@@ -24,7 +24,9 @@ Decision
 
 **A finding is a classified thread** (owner decision 2026-11-21). The
 event log of a thread gains the action ``classify`` with a verdict (or
-none) and a list of component references; the latest classification is
+none), a list of component references and an optional rationale (added
+2026-11-23 after a GUI review in the role of an evaluator: a verdict needs
+its reasons next to it); the latest classification is
 the thread's finding, and one with no verdict and no components makes it a
 plain thread again. Discussion and finding share one history.
 

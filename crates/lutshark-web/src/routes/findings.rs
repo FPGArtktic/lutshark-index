@@ -96,6 +96,7 @@ fn classifications(
             Action::Classify {
                 verdict,
                 components,
+                ..
             } => Some((e, *verdict, components.as_slice())),
             _ => None,
         })
@@ -476,6 +477,7 @@ fn classification(
     Ok(Action::Classify {
         verdict,
         components,
+        rationale: String::new(),
     })
 }
 

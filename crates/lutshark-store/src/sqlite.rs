@@ -723,6 +723,7 @@ fn load_threads(
                     Action::Classify {
                         verdict: c.verdict,
                         components: c.components,
+                        rationale: c.rationale,
                     }
                 }
                 _ => {
@@ -748,6 +749,9 @@ fn load_threads(
 struct Classification {
     verdict: Option<review::Verdict>,
     components: Vec<review::ComponentRef>,
+    /// Absent in events written before rationales existed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    rationale: String,
 }
 
 fn insert_event(
@@ -765,12 +769,14 @@ fn insert_event(
         Action::Classify {
             verdict,
             components,
+            rationale,
         } => (
             None,
             None,
             Some(to_json(&Classification {
                 verdict: *verdict,
                 components: components.clone(),
+                rationale: rationale.clone(),
             })?),
         ),
     };

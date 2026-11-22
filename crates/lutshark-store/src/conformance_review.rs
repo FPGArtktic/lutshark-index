@@ -157,6 +157,7 @@ fn a_thread_becomes_a_finding_and_back(f: &Fixture) {
     let tag = Action::Classify {
         verdict: Some(Verdict::Fail),
         components: vec![component("ADV_ARC.1"), component("ADV_IMP.1")],
+        rationale: "JTAG stays enabled in the production bitstream.".into(),
     };
     s.append(t, &tag, Some("ann"), 2).unwrap();
     assert!(matches!(
@@ -167,11 +168,32 @@ fn a_thread_becomes_a_finding_and_back(f: &Fixture) {
     let finding = got.finding().unwrap();
     assert_eq!(finding.verdict, Some(Verdict::Fail));
     assert_eq!(finding.components[1].id, "ADV_IMP.1");
+    assert_eq!(
+        finding.rationale,
+        "JTAG stays enabled in the production bitstream."
+    );
+    // A new rationale alone is a new classification.
+    s.append(
+        t,
+        &Action::Classify {
+            verdict: Some(Verdict::Fail),
+            components: vec![component("ADV_ARC.1"), component("ADV_IMP.1")],
+            rationale: "JTAG and the debug UART stay enabled.".into(),
+        },
+        Some("ann"),
+        3,
+    )
+    .unwrap();
+    assert_eq!(
+        s.thread(t).unwrap().unwrap().finding().unwrap().rationale,
+        "JTAG and the debug UART stay enabled."
+    );
     s.append(
         t,
         &Action::Classify {
             verdict: None,
             components: vec![],
+            rationale: String::new(),
         },
         Some("bob"),
         4,
@@ -181,8 +203,8 @@ fn a_thread_becomes_a_finding_and_back(f: &Fixture) {
     assert_eq!(got.finding(), None);
     assert_eq!(
         got.events.len(),
-        3,
-        "the history keeps both classifications"
+        4,
+        "the history keeps every classification"
     );
 }
 
@@ -307,6 +329,7 @@ fn sqlite_migrates_version_2_review_data_to_findings() {
             &Action::Classify {
                 verdict: Some(Verdict::Pass),
                 components: vec![component("ADV_ARC.1")],
+                rationale: String::new(),
             },
             Some("ann"),
             40,
