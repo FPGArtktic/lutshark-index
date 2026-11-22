@@ -78,12 +78,19 @@ impl IsolatedFrontend {
             .env("RAYON_NUM_THREADS", "4")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("cannot start the analysis helper: {e}"))?;
         let mut stdin = child.stdin.take().ok_or("helper has no stdin")?;
         let writer = std::thread::spawn(move || stdin.write_all(&json));
         let stdout = child.stdout.take().ok_or("helper has no stdout")?;
+        // The helper's own error message, for the reason (a few KiB).
+        let stderr = child.stderr.take().ok_or("helper has no stderr")?;
+        let errors = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = stderr.take(4096).read_to_end(&mut buf);
+            String::from_utf8_lossy(&buf).trim().to_owned()
+        });
         let reader = std::thread::spawn(move || {
             let mut buf = Vec::new();
             stdout.take(MAX_JSON).read_to_end(&mut buf).map(|_| buf)
@@ -110,25 +117,33 @@ impl IsolatedFrontend {
             .map_err(|_| "reading the helper output failed".to_owned())?
             .map_err(|e| format!("reading the helper output failed: {e}"))?;
         if !status.success() {
-            return Err(describe(status));
+            let said = errors.join().unwrap_or_default();
+            return Err(describe(status, &said));
         }
         serde_json::from_slice(&out).map_err(|e| format!("the helper answered nonsense: {e}"))
     }
 }
 
 /// Why the helper ended without a result.
-fn describe(status: ExitStatus) -> String {
+fn describe(status: ExitStatus, said: &str) -> String {
     use std::os::unix::process::ExitStatusExt as _;
-    let how = status.signal().map_or_else(
-        || format!("exit code {}", status.code().unwrap_or(-1)),
-        |s| format!("signal {s}"),
-    );
-    format!(
-        "the analysis was stopped ({how}): it exceeded its limits ({} GiB of memory, {} s of \
-         CPU) or failed internally",
-        ADDRESS_SPACE >> 30,
-        CPU_SECONDS
-    )
+    match status.signal() {
+        Some(sig) => format!(
+            "the analysis was stopped (signal {sig}): it exceeded its limits ({} GiB of memory, \
+             {} s of CPU) or failed internally",
+            ADDRESS_SPACE >> 30,
+            CPU_SECONDS
+        ),
+        // The helper ended on its own with an error: say which.
+        None if !said.is_empty() => format!(
+            "the analysis failed: {}",
+            said.lines().last().unwrap_or(said)
+        ),
+        None => format!(
+            "the analysis failed (exit code {})",
+            status.code().unwrap_or(-1)
+        ),
+    }
 }
 
 /// An output in which every input file failed for `reason`.

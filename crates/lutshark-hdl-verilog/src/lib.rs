@@ -164,6 +164,58 @@ fn duplicates(
     out
 }
 
+/// What the runs of one commit produced so far.
+#[cfg(feature = "slang")]
+#[derive(Default)]
+struct Merged {
+    ids: std::collections::BTreeSet<lutshark_model::SymbolId>,
+    refs: std::collections::BTreeSet<(String, u32, u32, String, String)>,
+    errors: std::collections::BTreeMap<String, std::collections::BTreeSet<(u32, String)>>,
+    binary: std::collections::BTreeSet<String>,
+}
+
+#[cfg(feature = "slang")]
+impl Merged {
+    /// Converts one run and adds what is new to `out`; the run (and its
+    /// AST) is dropped afterwards.
+    fn absorb(
+        &mut self,
+        run: slang::Run,
+        files: &std::collections::BTreeMap<String, (RepoPath, Language)>,
+        prov: &lutshark_model::Provenance,
+        out: &mut FrontendOutput,
+    ) -> Result<(), FrontendError> {
+        let dups: std::collections::BTreeSet<String> =
+            duplicates(&run.diagnostics).into_keys().collect();
+        let facts = convert::convert(&run.ast, files, &dups, prov)?;
+        for s in facts.symbols {
+            if self.ids.insert(s.id.clone()) {
+                out.symbols.push(s);
+            }
+        }
+        for r in facts.references {
+            let key = (
+                r.location.path.to_string(),
+                r.location.start.line(),
+                r.location.start.column(),
+                format!("{:?}", r.target),
+                format!("{:?}", r.kind),
+            );
+            if self.refs.insert(key) {
+                out.references.push(r);
+            }
+        }
+        for d in run.diagnostics.iter().filter(|d| d.error) {
+            self.errors
+                .entry(d.file.clone())
+                .or_default()
+                .insert((d.line, d.message.clone()));
+        }
+        self.binary.extend(run.binary);
+        Ok(())
+    }
+}
+
 /// Compiles the Verilog/SystemVerilog files of `input` per project and,
 /// for files no project lists, per root of duplicated modules (ADR-0014),
 /// and merges the results.
@@ -193,7 +245,9 @@ fn index_with_slang(
         .collect();
 
     let (project_groups, rest) = groups::by_project(&input.projects, &units);
-    let mut runs = Vec::new();
+    let mut merged = Merged::default();
+    // Each run is converted and merged at once, so that only one AST is in
+    // memory at a time (the helper's address space is limited).
     if !rest.is_empty() || project_groups.is_empty() {
         let all = slang::Group {
             units: Some(rest.clone()),
@@ -203,53 +257,24 @@ fn index_with_slang(
         let copies = duplicates(&first.diagnostics);
         let split = groups::split_by_duplicates(&rest, &copies);
         if split.len() > 1 {
+            drop(first);
             for units in split {
                 let g = slang::Group {
                     units: Some(units),
                     ..slang::Group::default()
                 };
-                runs.push(slang::run(exe, input, &g)?);
+                let run = slang::run(exe, input, &g)?;
+                merged.absorb(run, &files, &prov, &mut out)?;
             }
         } else {
-            runs.push(first);
+            merged.absorb(first, &files, &prov, &mut out)?;
         }
     }
     for g in &project_groups {
-        runs.push(slang::run(exe, input, g)?);
+        let run = slang::run(exe, input, g)?;
+        merged.absorb(run, &files, &prov, &mut out)?;
     }
-
-    let mut ids = BTreeSet::new();
-    let mut refs = BTreeSet::new();
-    let mut errors: BTreeMap<String, BTreeSet<(u32, String)>> = BTreeMap::new();
-    let mut binary: BTreeSet<String> = BTreeSet::new();
-    for run in &runs {
-        let dups: BTreeSet<String> = duplicates(&run.diagnostics).into_keys().collect();
-        let facts = convert::convert(&run.ast, &files, &dups, &prov)?;
-        for s in facts.symbols {
-            if ids.insert(s.id.clone()) {
-                out.symbols.push(s);
-            }
-        }
-        for r in facts.references {
-            let key = (
-                r.location.path.to_string(),
-                r.location.start.line(),
-                r.location.start.column(),
-                format!("{:?}", r.target),
-                format!("{:?}", r.kind),
-            );
-            if refs.insert(key) {
-                out.references.push(r);
-            }
-        }
-        for d in run.diagnostics.iter().filter(|d| d.error) {
-            errors
-                .entry(d.file.clone())
-                .or_default()
-                .insert((d.line, d.message.clone()));
-        }
-        binary.extend(run.binary.iter().cloned());
-    }
+    let Merged { errors, binary, .. } = merged;
     coverage(input, &files, &errors, &binary, &mut out);
     let at = |l: &lutshark_model::Location| (l.path.to_string(), l.start.line(), l.start.column());
     out.symbols
