@@ -255,7 +255,15 @@ pub struct Walk {
     /// Git submodules: path and the commit of the other repository they
     /// point at. Their content is not part of this repository.
     pub submodules: Vec<(RepoPath, CommitId)>,
+    /// Symbolic links, wanted or not: path and target as recorded
+    /// (untrusted text, at most [`MAX_LINK_TARGET`] bytes; longer targets
+    /// are left out). Nothing follows them on a file system; they let
+    /// build descriptions name files through a link, as a checkout would.
+    pub symlinks: Vec<(RepoPath, String)>,
 }
+
+/// Longest symbolic link target that is reported.
+pub const MAX_LINK_TARGET: usize = 1024;
 
 /// Metadata of one commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -903,6 +911,15 @@ impl GitRepo {
                     }
                     continue;
                 }
+                if mode.is_link()
+                    && let Ok(obj) = repo.find_object(e.object_id())
+                    && obj.data.len() <= MAX_LINK_TARGET
+                {
+                    out.symlinks.push((
+                        path.clone(),
+                        String::from_utf8_lossy(&obj.data).into_owned(),
+                    ));
+                }
                 if !want(&path) {
                     continue;
                 }
@@ -920,6 +937,7 @@ impl GitRepo {
         out.files.sort_by(|a, b| a.path.cmp(&b.path));
         out.skipped.sort();
         out.submodules.sort();
+        out.symlinks.sort();
         Ok(out)
     }
 
@@ -1226,6 +1244,15 @@ mod tests {
             })
             .unwrap();
         assert_eq!(only_v.files.len(), 1);
+        // Links are reported with their target even when not wanted.
+        assert_eq!(only_v.symlinks.len(), 1);
+        assert_eq!(only_v.symlinks[0].0.as_str(), "link");
+        assert_eq!(
+            only_v.symlinks[0].1,
+            r.read_file(&f.second, &p("rtl/top.v"))
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .unwrap()
+        );
     }
 
     #[test]
