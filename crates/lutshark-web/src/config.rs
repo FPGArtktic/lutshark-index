@@ -162,6 +162,10 @@ impl Config {
                         .to_owned(),
                 ));
             }
+            for b in &r.builds {
+                b.validate()
+                    .map_err(|e| ConfigError::Invalid(format!("repos.builds: {e}")))?;
+            }
         }
         if let Some(p) = &self.review.catalogue_dir
             && !p.is_absolute()

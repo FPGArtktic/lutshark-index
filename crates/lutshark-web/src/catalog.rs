@@ -8,12 +8,18 @@
 //! store yet. The store is keyed by commit id; the same commit in two
 //! repositories has the same content and therefore the same index.
 //!
+//! Before indexing a commit, the catalog collects its builds (Quartus
+//! projects, Makefile file lists, builds declared in `[[repos.builds]]`;
+//! ADR-0014, ADR-0016) so that the HDL frontends compile each build on
+//! its own.
+//!
 //! Every file with a known language is accounted for in the coverage
 //! report of its commit: processed by a frontend, or reported by the
 //! indexer as skipped (no frontend for the language, symbolic link,
 //! submodule) or failed (unreadable, too large).
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::SystemTime;
@@ -44,6 +50,11 @@ pub struct ReposConfig {
     /// the newest tags). Default: 50.
     #[serde(default = "default_max_versions")]
     pub max_versions: usize,
+    /// Builds declared by the administrator, for builds the repository
+    /// does not describe in a way that can be read without running it
+    /// (ADR-0016). Default: none.
+    #[serde(default)]
+    pub builds: Vec<lutshark_build::Build>,
 }
 
 fn default_interval() -> u64 {
@@ -78,6 +89,8 @@ pub struct ProjectInfo {
     pub versions: Vec<Version>,
     /// Recent commits of `latest` (first-parent history), newest first.
     pub history: Vec<Version>,
+    /// Builds declared for this project in the configuration.
+    pub builds: Vec<lutshark_build::Build>,
 }
 
 impl ProjectInfo {
@@ -121,11 +134,30 @@ pub struct Catalog {
 /// names the build, so that a persistent store indexed by another build is
 /// recognised and indexed again: frontends change between builds even
 /// when their version numbers do not.
-fn indexer_info() -> FrontendInfo {
+///
+/// Declared builds change what the frontends compile together, so their
+/// digest is part of the version: changing them indexes again.
+fn indexer_info(builds: &[lutshark_build::Build]) -> FrontendInfo {
+    let mut version = format!("{}+{}", crate::VERSION, crate::BUILD_COMMIT);
+    if !builds.is_empty() {
+        // FNV-1a over the declarations as JSON: stable within a build of
+        // lutshark, which is all the comparison needs.
+        let json = serde_json::to_string(builds).unwrap_or_default();
+        let digest = json.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        });
+        let _ = write!(version, "+builds.{digest:016x}");
+    }
     FrontendInfo {
         name: "indexer".to_owned(),
-        version: format!("{}+{}", crate::VERSION, crate::BUILD_COMMIT),
+        version,
     }
+}
+
+/// Whether the indexer reads `path`: a file of a known language, or a
+/// Makefile (for its file lists, ADR-0016).
+fn wanted(path: &RepoPath) -> bool {
+    Language::from_path(path).is_some() || lutshark_build::is_makefile(path.as_str())
 }
 
 impl Catalog {
@@ -202,11 +234,18 @@ impl Catalog {
                 }
             };
             let history = repo.history(HISTORY).unwrap_or_default();
+            let builds = config
+                .builds
+                .iter()
+                .filter(|b| b.project == project.name)
+                .cloned()
+                .collect();
             let info = ProjectInfo {
                 name: project.name.clone(),
                 repo,
                 versions,
                 history,
+                builds,
             };
             found.insert(project.name, Arc::new(info));
         }
@@ -218,9 +257,14 @@ impl Catalog {
         }
         for info in found.values() {
             for v in info.versions.iter().take(config.max_versions) {
-                match index_commit(&info.repo, &v.commit, store, frontends, &|c| {
-                    self.owner_of(c)
-                }) {
+                match index_commit(
+                    &info.repo,
+                    &v.commit,
+                    store,
+                    frontends,
+                    &info.builds,
+                    &|c| self.owner_of(c),
+                ) {
                     Ok(true) => {
                         report.indexed += 1;
                         tracing::info!(project = %info.name, version = %v.name, commit = %v.commit.short(), "indexed");
@@ -272,7 +316,7 @@ fn mount_submodules(
         };
         let mut inner = info
             .repo
-            .walk(&sub, |p| Language::from_path(p).is_some())
+            .walk(&sub, wanted)
             .map_err(|e| format!("submodule {at}: {e}"))?;
         mount_submodules(&mut inner, &info.repo, &sub, owner, depth + 1)?;
         let prefix = |p: &str| format!("{at}/{p}");
@@ -287,33 +331,41 @@ fn mount_submodules(
         for (p, reason) in inner.skipped {
             walk.skipped.push((prefix(&p), reason));
         }
+        for (p, target) in inner.symlinks {
+            if let Ok(path) = RepoPath::new(prefix(p.as_str())) {
+                walk.symlinks.push((path, target));
+            }
+        }
     }
     walk.files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(())
 }
 
-/// The Quartus projects of a commit's files (QSF and QIP read in the Tcl
-/// sandbox), restricted to files present in the commit.
-fn projects_of(files: &[lutshark_git::WalkedFile]) -> Vec<lutshark_model::Project> {
-    let present: std::collections::BTreeSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
-    // Quartus projects are often written on Windows, where "NEORV32/rtl"
-    // and "neorv32/rtl" are the same directory: exact match first, then
-    // the only path that differs in letter case.
-    let mut folded: std::collections::BTreeMap<String, Vec<&str>> =
-        std::collections::BTreeMap::new();
-    for p in &present {
-        folded.entry(p.to_lowercase()).or_default().push(p);
-    }
-    let lookup = |p: &str| -> Option<String> {
-        if present.contains(p) {
-            return Some(p.to_owned());
-        }
-        match folded.get(&p.to_lowercase()).map(Vec::as_slice) {
-            Some([one]) => Some((*one).to_owned()),
-            _ => None,
-        }
+/// The builds of a commit (ADR-0014, ADR-0016): Quartus projects (QSF
+/// and QIP read in the Tcl sandbox), the Verilog file lists of Makefiles
+/// and the builds declared for the project, restricted to files present
+/// in the commit. Also returns, per Makefile that gave a build, how it was
+/// read.
+fn projects_of(
+    walk: &lutshark_git::Walk,
+    builds: &[lutshark_build::Build],
+) -> (Vec<lutshark_model::Project>, Vec<lutshark_build::MakeBuild>) {
+    // Exact path first; then through the repository's symbolic links; then
+    // the only path that differs in letter case (Quartus projects written
+    // on Windows, where "NEORV32/rtl" and "neorv32/rtl" are one directory).
+    let resolver = lutshark_build::Resolver::new(
+        walk.files.iter().map(|f| f.path.as_str()),
+        walk.symlinks.iter().map(|(p, t)| (p.as_str(), t.as_str())),
+    );
+    let lookup = |p: &str| resolver.lookup(p);
+    let text_of = |f: &lutshark_git::WalkedFile| {
+        Some(SourceFile {
+            path: f.path.clone(),
+            content: f.content.as_ref().ok()?.clone(),
+        })
     };
-    let project_files: Vec<SourceFile> = files
+    let project_files: Vec<SourceFile> = walk
+        .files
         .iter()
         .filter(|f| {
             matches!(
@@ -321,14 +373,52 @@ fn projects_of(files: &[lutshark_git::WalkedFile]) -> Vec<lutshark_model::Projec
                 Some(Language::Qsf | Language::Qip)
             )
         })
-        .filter_map(|f| {
-            Some(SourceFile {
-                path: f.path.clone(),
-                content: f.content.as_ref().ok()?.clone(),
-            })
-        })
+        .filter_map(text_of)
         .collect();
-    lutshark_tcl::projects(&project_files, &lookup)
+    let mut projects = lutshark_tcl::projects(&project_files, &lookup);
+    let makefiles: Vec<SourceFile> = walk
+        .files
+        .iter()
+        .filter(|f| lutshark_build::is_makefile(f.path.as_str()))
+        .filter_map(text_of)
+        .collect();
+    let made = lutshark_build::makefile::builds(&makefiles, &resolver);
+    projects.extend(made.iter().map(|m| m.project.clone()));
+    let present: Vec<&str> = walk.files.iter().map(|f| f.path.as_str()).collect();
+    projects.extend(builds.iter().filter_map(|b| b.project(&present)));
+    (projects, made)
+}
+
+/// Marks the Makefiles of `walk` as taken: they are read for their file
+/// lists only. Those that gave a build are reported with how they were
+/// read (ADR-0016).
+fn take_makefiles(
+    walk: &lutshark_git::Walk,
+    made: &[lutshark_build::MakeBuild],
+    taken: &mut [bool],
+    leftover: &mut FrontendOutput,
+) {
+    for (i, f) in walk.files.iter().enumerate() {
+        if Language::from_path(&f.path).is_some() || !lutshark_build::is_makefile(f.path.as_str()) {
+            continue;
+        }
+        taken[i] = true;
+        let read = made.iter().find(|m| {
+            matches!(&m.project.origin, lutshark_model::ProjectOrigin::Makefile { file } if *file == f.path)
+        });
+        if let Some(m) = read {
+            leftover.coverage.record(
+                f.path.clone(),
+                None,
+                CoverageStatus::Partial {
+                    reason: format!(
+                        "Makefile read for its file lists only, never run (ADR-0016): {}",
+                        m.note
+                    ),
+                },
+            );
+        }
+    }
 }
 
 /// Indexes one commit unless the store already has it. Returns whether
@@ -343,10 +433,12 @@ pub fn index_commit(
     commit: &CommitId,
     store: &dyn IndexStore,
     frontends: &[Arc<dyn Frontend>],
+    builds: &[lutshark_build::Build],
     owner: &dyn Fn(&CommitId) -> Option<Arc<ProjectInfo>>,
 ) -> Result<bool, String> {
+    let indexer = indexer_info(builds);
     match store.frontends(commit) {
-        Ok(runs) if runs.contains(&indexer_info()) => return Ok(false),
+        Ok(runs) if runs.contains(&indexer) => return Ok(false),
         Ok(runs) => {
             let by = runs
                 .iter()
@@ -358,17 +450,16 @@ pub fn index_commit(
         Err(lutshark_store::StoreError::UnknownCommit(_)) => {}
         Err(e) => return Err(e.to_string()),
     }
-    let mut walk = repo
-        .walk(commit, |p| Language::from_path(p).is_some())
-        .map_err(|e| e.to_string())?;
+    let mut walk = repo.walk(commit, wanted).map_err(|e| e.to_string())?;
     mount_submodules(&mut walk, repo, commit, owner, 0)?;
 
-    // Quartus projects from the QSF and QIP files (ADR-0014), so that the
-    // HDL frontends compile each project with its own files.
-    let projects = projects_of(&walk.files);
+    // The builds of the commit (ADR-0014, ADR-0016), so that the HDL
+    // frontends compile each build with its own files.
+    let (projects, made) = projects_of(&walk, builds);
 
-    let mut leftover = FrontendOutput::empty(indexer_info(), commit.clone());
+    let mut leftover = FrontendOutput::empty(indexer, commit.clone());
     let mut taken: Vec<bool> = vec![false; walk.files.len()];
+    take_makefiles(&walk, &made, &mut taken, &mut leftover);
     let mut outputs = Vec::new();
     for fe in frontends {
         let mut files = Vec::new();

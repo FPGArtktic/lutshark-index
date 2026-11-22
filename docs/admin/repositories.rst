@@ -79,6 +79,60 @@ part of every commit that points there and lets you browse them under
 that path. A submodule whose commit no project has is listed in the
 index completeness with its URL and commit. See ADR-0015.
 
+Builds
+------
+
+The HDL frontends compile each build of a commit on its own, so that two
+boards with their own copy of a module are not mixed up. lutshark learns
+the builds from:
+
+* **Quartus projects**: every QSF, with the QIP files it pulls in, read
+  in the Tcl sandbox (ADR-0014);
+* **Makefiles**: the Verilog file lists of ``Makefile`` and ``*.mk``
+  files, read as text and never run. Only plain top-level assignments
+  count (``SYN_FILES += rtl/fpga_core.v``); anything that depends on how
+  make is invoked is left out. The index completeness lists such a
+  Makefile as *partial* and says what was read (ADR-0016);
+* **declared builds** in the configuration, for builds that only running
+  the build system would reveal, and for VHDL builds that need named
+  libraries.
+
+Files that belong to no build are compiled together, split where copies
+of a design unit in different board directories would collide.
+
+Declaring a build
+~~~~~~~~~~~~~~~~~
+
+Add one ``[[repos.builds]]`` table per build to the configuration. For
+example, one osflow board of neorv32-setups, whose memory files and
+library ``neorv32`` are chosen inside make recipes:
+
+.. code-block:: toml
+
+   [[repos.builds]]
+   project = "neorv32-setups"            # directory name in [repos] root
+   name = "osflow iCEBreaker MinimalBoot"
+   top = "neorv32_iCEBreaker_BoardTop_MinimalBoot"
+
+   [[repos.builds.files]]
+   library = "neorv32"
+   paths = ["neorv32/rtl/core/*.vhd",
+            "osflow/devices/ice40/neorv32_*mem.ice40up_spram.vhd"]
+   exclude = ["neorv32/rtl/core/neorv32_imem.vhd",
+              "neorv32/rtl/core/neorv32_dmem.vhd"]
+
+   [[repos.builds.files]]                # no library: work
+   paths = ["osflow/processor_templates/neorv32_ProcessorTop_MinimalBoot.vhd",
+            "osflow/board_tops/neorv32_iCEBreaker_BoardTop_MinimalBoot.vhd"]
+
+Patterns are repository paths (also inside mounted submodules) with
+``*`` (within one directory level), ``?`` and ``**`` (any number of
+levels); ``..`` and absolute paths are refused. Optional keys:
+``include_dirs`` (Verilog include directories) and ``defines``
+(``"NAME"`` or ``"NAME=VALUE"``). A build applies to every version of the
+project; changing it indexes the project again at the next scan or
+restart.
+
 Limitations
 -----------
 

@@ -413,6 +413,7 @@ async fn file_marks(
             &commit,
             st.store.as_ref(),
             st.frontends.as_slice(),
+            &inf.builds,
             &|c| st.catalog.owner_of(c),
         )
         .ok()?;
@@ -1375,6 +1376,7 @@ pub(super) async fn ident_page(
             &commit,
             st.store.as_ref(),
             st.frontends.as_slice(),
+            &inf.builds,
             &|c| st.catalog.owner_of(c),
         )
         .and_then(|_| {

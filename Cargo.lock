@@ -2733,6 +2733,7 @@ dependencies = [
  "gix",
  "http-body-util",
  "lutshark-auth",
+ "lutshark-build",
  "lutshark-git",
  "lutshark-hdl-verilog",
  "lutshark-hdl-vhdl",

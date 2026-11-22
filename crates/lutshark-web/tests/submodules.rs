@@ -118,6 +118,7 @@ fn app(tag: &str) -> (Router, Arc<dyn IndexStore>) {
             scan_interval_secs: 60,
             max_file_bytes: 1 << 20,
             max_versions: 50,
+            builds: Vec::new(),
         }),
         ..Config::default()
     };

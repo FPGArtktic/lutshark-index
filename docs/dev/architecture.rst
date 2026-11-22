@@ -23,11 +23,12 @@ Crates
      lex [label="lutshark-lexical\nlexical index, colouring"];
      qsys [label="lutshark-qsys\nPlatform Designer XML"];
      pdf [label="lutshark-pdf\nTypst, PDF reports"];
+     build [label="lutshark-build\nMakefile lists, declared builds"];
      v [label="lutshark-hdl-verilog\nslang helper, ADR-0003"];
      vh [label="lutshark-hdl-vhdl\nvhdl_lang, ADR-0013"];
      model [label="lutshark-model\ntypes, Frontend trait", fillcolor="#e8f5ee", color="#1d8a4e"];
-     web -> {auth store git tcl lex qsys pdf v vh};
-     {store git tcl lex qsys v vh} -> model;
+     web -> {auth store git tcl lex qsys pdf build v vh};
+     {store git tcl lex qsys build v vh} -> model;
    }
 
 Dependencies point strictly downward: ``web -> {auth, store, frontends,

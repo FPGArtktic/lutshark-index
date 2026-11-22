@@ -157,6 +157,7 @@ fn state(tag: &str, role: Role) -> (AppState, Arc<dyn IndexStore>) {
             scan_interval_secs: 60,
             max_file_bytes: 1 << 20,
             max_versions: 50,
+            builds: Vec::new(),
         }),
         ..Config::default()
     };
@@ -572,6 +573,7 @@ fn sqlite_index_survives_a_restart_and_is_redone_for_another_build() {
             scan_interval_secs: 60,
             max_file_bytes: 1 << 20,
             max_versions: 50,
+            builds: Vec::new(),
         }),
         storage: lutshark_web::StorageConfig {
             path: Some(db.clone()),
@@ -1270,6 +1272,7 @@ fn projects_are_listed_while_their_commits_are_indexed() {
             scan_interval_secs: 60,
             max_file_bytes: 1 << 20,
             max_versions: 50,
+            builds: Vec::new(),
         }),
         ..Config::default()
     };

@@ -67,6 +67,19 @@ max_lockout_secs = 900
 # scan_interval_secs = 60      # look for new repositories, tags and commits
 # max_file_bytes = 4194304     # larger files are neither shown nor indexed
 # max_versions = 50            # index latest + the newest tags
+#
+# Builds the repository does not describe in a readable way (no QSF, file
+# lists chosen inside make recipes), declared by the administrator. See
+# docs/admin/repositories.rst, "Declaring a build".
+# [[repos.builds]]
+# project = "neorv32-setups"
+# name = "osflow iCEBreaker MinimalBoot"
+# top = "neorv32_iCEBreaker_BoardTop_MinimalBoot"
+# [[repos.builds.files]]
+# library = "neorv32"
+# paths = ["neorv32/rtl/core/*.vhd"]
+# [[repos.builds.files]]
+# paths = ["osflow/board_tops/neorv32_iCEBreaker_BoardTop_MinimalBoot.vhd"]
 
 # Where the index is kept. Without [storage] it lives in memory and is
 # rebuilt on every start. The SQLite file is created if missing (mode 0600)
