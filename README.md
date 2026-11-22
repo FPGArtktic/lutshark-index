@@ -259,6 +259,12 @@ python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
 .venv/bin/sphinx-build -W -b html docs docs/_build/html   # needs Graphviz (dot)
 ```
 
+## Author
+
+lutshark-index is written and maintained by **Mateusz Okulanis**
+(<FPGArtktic@outlook.com>), who is also the copyright holder and grants
+the commercial licence.
+
 ## Licence
 
 lutshark-index is dual-licensed:
