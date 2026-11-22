@@ -334,6 +334,7 @@ pub fn index_commit(
         }
     }
     outputs.push(leftover);
+    crate::hdl_link::link(&mut outputs);
     crate::constraints::link(&mut outputs);
     crate::platform::link(&mut outputs);
     for out in outputs {

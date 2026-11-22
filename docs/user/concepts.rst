@@ -54,7 +54,8 @@ A level is never upgraded without a semantic reason. Treat ``heuristic`` and
      tcl [label="Tcl sandbox\nliteral command"];
      link [label="Indexer\nport linking"];
      lex [label="Lexical index\nname matching"];
-     sem [label="Semantic frontends\n(planned)", style="rounded,dashed,filled", fillcolor="#f8fafb", color="#8d97a1", fontcolor="#66707a"];
+     vhdl [label="VHDL frontend\nvhdl_lang analysis"];
+     sem [label="Semantic Verilog\n(planned, ADR-0003)", style="rounded,dashed,filled", fillcolor="#f8fafb", color="#8d97a1", fontcolor="#66707a"];
      exact [label="exact", fillcolor="#e8f5ee", color="#1d8a4e"];
      resolved [label="resolved", fillcolor="#e8f5ee", color="#1d8a4e"];
      heuristic [label="heuristic", fillcolor="#fdf0dc", color="#b26a00"];
@@ -65,6 +66,8 @@ A level is never upgraded without a semantic reason. Treat ``heuristic`` and
      link -> unresolved [label="none or several"];
      lex -> heuristic [label="one declaration"];
      lex -> unresolved [label="none or several"];
+     vhdl -> resolved [label="name resolved\nby VHDL rules"];
+     vhdl -> unresolved [label="vendor library,\nunknown name"];
      sem -> exact [style=dashed];
      sem -> resolved [style=dashed];
      {rank=same; exact; resolved; heuristic; unresolved}
@@ -120,10 +123,21 @@ What produces which links today:
 * **SDC, QSF, QIP, ``_hw.tcl``**: executed in the Tcl sandbox (ADR-0006).
   Constraints become references to ports (``resolved``, ``heuristic`` or
   ``unresolved``), and ``create_clock`` declares clocks.
-* **Verilog, SystemVerilog, VHDL and other Tcl**: the lexical index
+* **VHDL** (ADR-0013): analysed with ``vhdl_lang`` together with the
+  IEEE 1076-2008 libraries ``std`` and ``ieee``. Names are resolved by
+  VHDL scoping and visibility (``resolved``); a use is a *drive*
+  (assignment target, actual of an ``out`` port), a *read*, or a *port
+  connection* (``inout`` or positional), with port and instance named.
+  A component instance links to the entity of its name (default binding).
+  Vendor libraries such as ``altera_mf`` and the Synopsys packages
+  (``std_logic_unsigned``) are not available, so their names are
+  ``unresolved`` with the analyser's message, and a file with analysis
+  errors is ``partial``. All files are analysed in library ``work``.
+* **Verilog, SystemVerilog and other Tcl**: the lexical index
   (ADR-0005), Elixir-style: declarations found by pattern, references by
   name, always ``heuristic`` or ``unresolved`` and the file reported as
-  ``partial``.
+  ``partial``. A Verilog instance of a VHDL entity (or the other way
+  round) is linked by name, ``heuristic``.
 * **C and C++**: the same lexical index, for HLS sources and Nios II/V
   or HPS software next to the HDL: ``#define`` macros, ``struct``,
   ``union``, ``enum`` and ``class`` names, ``typedef`` and ``using``

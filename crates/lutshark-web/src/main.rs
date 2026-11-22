@@ -60,6 +60,13 @@ enum Command {
         #[arg(long)]
         config: PathBuf,
     },
+    /// Internal: run one frontend with resource limits, input and output
+    /// as JSON on stdin and stdout (started by the server).
+    #[command(hide = true)]
+    Frontend {
+        /// Frontend name, for example `hdl-vhdl`.
+        name: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -124,6 +131,8 @@ enum CliError {
     Usage(String),
     #[error("server not healthy: {0}")]
     Unhealthy(String),
+    #[error("frontend helper: {0}")]
+    Frontend(String),
 }
 
 fn io(context: &'static str) -> impl FnOnce(std::io::Error) -> CliError {
@@ -138,6 +147,9 @@ fn main() -> ExitCode {
         Command::User { config, action } => user(&config, action),
         Command::HashPassword => hash_from_stdin(),
         Command::Healthcheck { config } => healthcheck(&config),
+        Command::Frontend { name } => {
+            lutshark_web::isolate::helper(&name).map_err(CliError::Frontend)
+        }
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -330,7 +342,10 @@ fn serve(path: &Path) -> Result<(), CliError> {
         catalogues = catalogues.all().len(),
         "criteria catalogues loaded"
     );
-    let state = AppState::with_storage(&config, store)?.with_criteria(catalogues);
+    let exe = std::env::current_exe().map_err(io("locating the lutshark binary"))?;
+    let state = AppState::with_storage(&config, store)?
+        .with_criteria(catalogues)
+        .with_isolated_frontends(&exe);
     tracing::info!(
         version = lutshark_web::VERSION,
         commit = lutshark_web::BUILD_COMMIT,

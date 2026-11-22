@@ -30,7 +30,9 @@ pub mod catalog;
 pub mod config;
 mod constraints;
 pub mod criteria;
+mod hdl_link;
 pub mod html;
+pub mod isolate;
 pub mod markdown;
 mod platform;
 mod routes;
@@ -193,6 +195,14 @@ impl AppState {
         self
     }
 
+    /// Runs the frontends named in [`isolate::ISOLATED`] in helper
+    /// processes started as `exe frontend <name>`, with resource limits.
+    #[must_use]
+    pub fn with_isolated_frontends(mut self, exe: &std::path::Path) -> Self {
+        self.frontends = Arc::new(isolate::isolate(default_frontends(), exe));
+        self
+    }
+
     /// Uses `review` for review comments.
     #[must_use]
     pub fn with_review(mut self, review: Arc<dyn ReviewStore>) -> Self {
@@ -214,15 +224,16 @@ impl AppState {
 pub fn default_frontends() -> Vec<Arc<dyn Frontend>> {
     // Each file goes to the first frontend that accepts it: Quartus Tcl
     // files to the sandbox, Platform Designer systems to the XML reader,
-    // HDL and other Tcl to the lexical index; the
-    // semantic HDL frontends will be put before the lexical one once they
-    // exist.
+    // VHDL to the VHDL frontend (it accepts nothing when its standard
+    // libraries are missing), other HDL, C/C++ and other Tcl to the
+    // lexical index. The Verilog frontend goes before the lexical one once
+    // it has a backend (ADR-0003).
     vec![
         Arc::new(lutshark_tcl::TclFrontend::new()),
         Arc::new(lutshark_qsys::QsysFrontend::new()),
+        Arc::new(lutshark_hdl_vhdl::VhdlFrontend::new()),
         Arc::new(lutshark_lexical::LexicalFrontend::new()),
         Arc::new(lutshark_hdl_verilog::VerilogFrontend::new()),
-        Arc::new(lutshark_hdl_vhdl::VhdlFrontend::new()),
     ]
 }
 

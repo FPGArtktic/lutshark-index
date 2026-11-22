@@ -978,13 +978,17 @@ fn frontend_role(name: &str) -> &'static str {
              assignments as Quartus would see them"
         }
         lutshark_qsys::NAME => "Platform Designer systems (.qsys) and IP-XACT components (.ip)",
-        lutshark_lexical::NAME => {
-            "Verilog/SystemVerilog, VHDL, C/C++ and other Tcl: declarations and name matches \
-             (heuristic links only)"
+        lutshark_hdl_vhdl::NAME => {
+            "VHDL, analysed with the IEEE 1076-2008 libraries std and ieee: names resolved by \
+             VHDL scoping, drivers, readers and port connections told apart"
         }
-        lutshark_hdl_verilog::NAME | lutshark_hdl_vhdl::NAME => {
-            "Semantic HDL frontend, not implemented yet: reports its files as skipped; the \
-             lexical index covers them"
+        lutshark_lexical::NAME => {
+            "Verilog/SystemVerilog, C/C++ and other Tcl (and VHDL if the VHDL libraries are \
+             missing): declarations and name matches (heuristic links only)"
+        }
+        lutshark_hdl_verilog::NAME => {
+            "Semantic Verilog frontend, not implemented yet (ADR-0003): reports its files as \
+             skipped; the lexical index covers them"
         }
         _ => "",
     }

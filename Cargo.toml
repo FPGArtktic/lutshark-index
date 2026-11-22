@@ -78,6 +78,9 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", 
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Address-space and CPU limits of the isolated frontend helper process
+# (safe wrapper of setrlimit; MIT). The workspace forbids unsafe code.
+rlimit = "0.11"
 thiserror = "2"
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12", "logging"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }

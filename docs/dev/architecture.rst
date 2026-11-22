@@ -24,7 +24,7 @@ Crates
      qsys [label="lutshark-qsys\nPlatform Designer XML"];
      pdf [label="lutshark-pdf\nTypst, PDF reports"];
      v [label="lutshark-hdl-verilog\n(backend open, ADR-0003)", style="rounded,dashed,filled"];
-     vh [label="lutshark-hdl-vhdl\n(stub)", style="rounded,dashed,filled"];
+     vh [label="lutshark-hdl-vhdl\nvhdl_lang, ADR-0013"];
      model [label="lutshark-model\ntypes, Frontend trait", fillcolor="#e8f5ee", color="#1d8a4e"];
      web -> {auth store git tcl lex qsys pdf v vh};
      {store git tcl lex qsys v vh} -> model;
@@ -52,15 +52,16 @@ Data flow
        label="Frontends, first that accepts a file"; style="rounded,dashed"; color="#8d97a1";
        tcl [label="tcl\nSDC QSF QIP _hw.tcl"];
        qsys [label="qsys\n.qsys systems"];
-       lex [label="lexical\nHDL, other Tcl"];
-       hdl [label="verilog / vhdl\n(stubs)", style="rounded,dashed,filled"];
+       vhdl [label="vhdl\nvhdl_lang"];
+       lex [label="lexical\nVerilog, C/C++,\nother Tcl"];
+       hdl [label="verilog\n(stub)", style="rounded,dashed,filled"];
      }
-     link [label="link_constraints\nports, top entity;\nplatform::link\nPlatform Designer"];
+     link [label="hdl_link\ncross-language instances;\nconstraints::link\nports, top entity;\nplatform::link\nPlatform Designer"];
      store [label="IndexStore\nper commit", shape=cylinder, fillcolor="#e8f5ee", color="#1d8a4e"];
      web [label="Web pages\nand /api/v1"];
      repos -> cat -> git;
-     git -> {tcl qsys lex hdl};
-     {tcl qsys lex hdl} -> link -> store -> web;
+     git -> {tcl qsys vhdl lex hdl};
+     {tcl qsys vhdl lex hdl} -> link -> store -> web;
      web -> cat [label="unknown commit:\nindex on demand", style=dashed, constraint=false];
    }
 
