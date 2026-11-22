@@ -126,6 +126,12 @@ looking at. Switching the version keeps you on the identifier.
    The port ``led``: declared in ``blinky_top.v``, constrained by twelve
    QSF lines and one SDC line.
 
+References are grouped into sections, in the order an audit asks:
+*Constrained by* (QSF/SDC lines), *Instantiated in*, *Driven at*, *Read
+at*, *Connected in Platform Designer* and *Other references*; each section
+is grouped by file. Mentions found by the lexical index stay under *Other
+references*, which says that it does not tell drivers from loads yet.
+
 The reference list has one row per reference: the line, the confidence
 level, the kind of relation (constraint, instantiation, port connection,
 mention, ...), and the reason or command the tool recorded, with the

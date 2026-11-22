@@ -186,6 +186,87 @@ pub(super) fn file_chips(refs: &[&Reference], href: &dyn Fn(u32) -> String) -> S
     s
 }
 
+/// Section titles of the identifier page, in the order an evaluator asks.
+const SECTIONS: [&str; 6] = [
+    "Constrained by",
+    "Instantiated in",
+    "Driven at",
+    "Read at",
+    "Connected in Platform Designer",
+    "Other references",
+];
+
+fn section_of(k: ReferenceKind) -> usize {
+    match k {
+        ReferenceKind::Constraint => 0,
+        ReferenceKind::Instantiation => 1,
+        ReferenceKind::Drive => 2,
+        ReferenceKind::Read => 3,
+        ReferenceKind::PortConnection | ReferenceKind::Export => 4,
+        _ => 5,
+    }
+}
+
+/// The references grouped into sections (constraints first), each grouped
+/// by file; `file` links a file, `line` a line of it.
+pub(super) fn sections(
+    refs: &[Reference],
+    file: &dyn Fn(&str) -> String,
+    line: &dyn Fn(&str, u32) -> String,
+    compact: bool,
+) -> String {
+    let mut groups: [BTreeMap<&str, Vec<&Reference>>; 6] = Default::default();
+    for r in refs {
+        groups[section_of(r.kind)]
+            .entry(r.location.path.as_str())
+            .or_default()
+            .push(r);
+    }
+    let mut s = String::new();
+    for (i, by_file) in groups.iter().enumerate() {
+        if by_file.is_empty() {
+            continue;
+        }
+        let n: usize = by_file.values().map(Vec::len).sum();
+        let _ = write!(
+            s,
+            "<h3 class=\"refsection\">{} <span class=\"badge\">{n}</span></h3>",
+            SECTIONS[i]
+        );
+        if i == 5
+            && by_file
+                .values()
+                .flatten()
+                .any(|r| r.provenance.frontend == lutshark_lexical::NAME)
+        {
+            s.push_str(
+                "<p class=\"muted\">Names found by the lexical index: whether a line drives or \
+                 reads the name is not determined yet.</p>",
+            );
+        }
+        s.push_str("<ul class=\"card list refs\">");
+        for (path, rs) in by_file {
+            let href = |l: u32| line(path, l);
+            let _ = write!(
+                s,
+                "<li><span class=\"tile\">{}</span><span class=\"fileblock\"><a class=\"name\" href=\"{}\">{}</a>{}</span>\
+                 <span class=\"meta\"><span class=\"badge\">{}</span></span></li>",
+                crate::html::svg(crate::html::icon::FILE),
+                escape(&file(path)),
+                escape(path),
+                if compact {
+                    format!("<br>{}", file_chips(rs, &href))
+                } else {
+                    file_rows(rs, &href)
+                },
+                rs.len()
+            );
+        }
+        s.push_str("</ul>");
+    }
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,6 +328,31 @@ mod tests {
         let refs: Vec<&Reference> = refs.iter().collect();
         let html = file_rows(&refs, &|l| format!("#L{l}"));
         assert!(html.contains("<summary>5 more in this file</summary>"));
+    }
+
+    #[test]
+    fn constraints_come_first_and_mentions_say_what_they_are() {
+        let mut mention = r(5, Confidence::Heuristic, None, "lexical");
+        mention.kind = ReferenceKind::Use;
+        let refs = [
+            mention,
+            r(
+                9,
+                Confidence::Resolved,
+                Some("set_location_assignment"),
+                "tcl",
+            ),
+        ];
+        let html = sections(
+            &refs,
+            &|p| format!("/f/{p}"),
+            &|p, l| format!("/f/{p}#L{l}"),
+            false,
+        );
+        let c = html.find("Constrained by").unwrap();
+        let o = html.find("Other references").unwrap();
+        assert!(c < o, "{html}");
+        assert!(html.contains("whether a line drives or reads the name is not determined"));
     }
 
     #[test]

@@ -1013,3 +1013,4 @@ details.levels dd { margin: 0; color: var(--muted); }
 .badge.prov { border-style: dashed; font-weight: 500; }
 table.grid td code { overflow-wrap: anywhere; }
 .evaluated tr.exp code { white-space: pre-wrap; overflow-wrap: anywhere; }
+h3.refsection { margin: 18px 0 8px; font-size: .95rem; }

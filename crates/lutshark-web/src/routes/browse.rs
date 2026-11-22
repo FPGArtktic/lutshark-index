@@ -1361,35 +1361,16 @@ fn render_ident(
         defs.push_str("</ul>");
     }
 
-    let mut by_file: std::collections::BTreeMap<&str, Vec<&lutshark_model::Reference>> =
-        std::collections::BTreeMap::new();
-    for r in &ident.references {
-        by_file.entry(r.location.path.as_str()).or_default().push(r);
-    }
-    let mut refs = String::new();
-    if by_file.is_empty() {
-        refs.push_str(&empty_state(icon::SEARCH, "Not referenced anywhere."));
+    let refs = if ident.references.is_empty() {
+        empty_state(icon::SEARCH, "Not referenced anywhere.")
     } else {
-        refs.push_str("<ul class=\"card list refs\">");
-        for (path, rs) in &by_file {
-            let href = |line: u32| src(path, line);
-            let _ = write!(
-                refs,
-                "<li><span class=\"tile\">{}</span><span class=\"fileblock\"><a class=\"name\" href=\"{}\">{}</a>{}</span>\
-                 <span class=\"meta\"><span class=\"badge\">{}</span></span></li>",
-                svg(icon::FILE),
-                escape(&marked_file_url(&info.name, &v.name, path, shown)),
-                escape(path),
-                if compact {
-                    format!("<br>{}", super::refs::file_chips(rs, &href))
-                } else {
-                    super::refs::file_rows(rs, &href)
-                },
-                rs.len()
-            );
-        }
-        refs.push_str("</ul>");
-    }
+        super::refs::sections(
+            &ident.references,
+            &|path| marked_file_url(&info.name, &v.name, path, shown),
+            &|path, line| src(path, line),
+            compact,
+        )
+    };
     let body = format!(
         "<div class=\"toolbar\"><h1 class=\"crumbs\"><a href=\"{root}\">{proj}</a> <span class=\"sep\">/</span> \
          <span class=\"identname\">{name}</span></h1>{panel}</div>\
