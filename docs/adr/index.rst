@@ -25,3 +25,4 @@ Significant decisions are recorded as ADRs, numbered in order. Status is
    0013-vhdl-frontend
    0014-per-project-compilation
    0015-git-submodules
+   0016-builds-without-quartus-projects

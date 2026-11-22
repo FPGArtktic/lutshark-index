@@ -15,6 +15,7 @@ members = [
   "crates/lutshark-lexical",
   "crates/lutshark-qsys",
   "crates/lutshark-pdf",
+  "crates/lutshark-build",
 ]
 
 [workspace.package]
@@ -40,6 +41,7 @@ lutshark-hdl-verilog = { path = "crates/lutshark-hdl-verilog" }
 lutshark-hdl-vhdl = { path = "crates/lutshark-hdl-vhdl" }
 lutshark-qsys = { path = "crates/lutshark-qsys" }
 lutshark-pdf = { path = "crates/lutshark-pdf" }
+lutshark-build = { path = "crates/lutshark-build" }
 
 # External crates. Every addition is justified in its commit message and
 # must pass `cargo deny check`.

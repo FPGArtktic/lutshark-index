@@ -74,6 +74,12 @@ S:	Maintained
 F:	crates/lutshark-qsys/
 F:	crates/lutshark-web/src/platform.rs
 
+BUILD DESCRIPTIONS (MAKEFILES, DECLARED BUILDS)
+M:	Mateusz Okulanis <FPGArtktic@outlook.com>
+L:	https://github.com/FPGArtktic/lutshark-index/issues
+S:	Maintained
+F:	crates/lutshark-build/
+
 GIT REPOSITORY ACCESS
 M:	Mateusz Okulanis <FPGArtktic@outlook.com>
 L:	https://github.com/FPGArtktic/lutshark-index/issues
