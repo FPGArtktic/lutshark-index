@@ -55,7 +55,7 @@ A level is never upgraded without a semantic reason. Treat ``heuristic`` and
      link [label="Indexer\nport linking"];
      lex [label="Lexical index\nname matching"];
      vhdl [label="VHDL frontend\nvhdl_lang analysis"];
-     sem [label="Semantic Verilog\n(planned, ADR-0003)", style="rounded,dashed,filled", fillcolor="#f8fafb", color="#8d97a1", fontcolor="#66707a"];
+     sem [label="Verilog frontend\nslang elaboration"];
      exact [label="exact", fillcolor="#e8f5ee", color="#1d8a4e"];
      resolved [label="resolved", fillcolor="#e8f5ee", color="#1d8a4e"];
      heuristic [label="heuristic", fillcolor="#fdf0dc", color="#b26a00"];
@@ -68,8 +68,8 @@ A level is never upgraded without a semantic reason. Treat ``heuristic`` and
      lex -> unresolved [label="none or several"];
      vhdl -> resolved [label="name resolved\nby VHDL rules"];
      vhdl -> unresolved [label="vendor library,\nunknown name"];
-     sem -> exact [style=dashed];
-     sem -> resolved [style=dashed];
+     sem -> resolved [label="elaborated"];
+     sem -> unresolved [label="module not\nin the design"];
      {rank=same; exact; resolved; heuristic; unresolved}
    }
 
@@ -133,11 +133,19 @@ What produces which links today:
   (``std_logic_unsigned``) are not available, so their names are
   ``unresolved`` with the analyser's message, and a file with analysis
   errors is ``partial``. All files are analysed in library ``work``.
-* **Verilog, SystemVerilog and other Tcl**: the lexical index
-  (ADR-0005), Elixir-style: declarations found by pattern, references by
-  name, always ``heuristic`` or ``unresolved`` and the file reported as
-  ``partial``. A Verilog instance of a VHDL entity (or the other way
-  round) is linked by name, ``heuristic``.
+* **Verilog and SystemVerilog** (ADR-0003): compiled and elaborated by
+  slang. Names are ``resolved``; a use is a *drive* (assignment target,
+  actual of an ``output`` port), a *read*, or a *port connection*
+  (``inout``), with port and instance named. ``include`` files are found
+  in any directory of the commit. An instance of a module that is not in
+  the repository (vendor IP, a Platform Designer system whose HDL Quartus
+  generates) is ``unresolved`` and linked by name where possible: to a
+  VHDL entity or a Platform Designer system, ``heuristic``. Without the
+  slang binary the lexical index covers these files.
+* **Other Tcl**, and HDL whose semantic frontend is not available: the
+  lexical index (ADR-0005), Elixir-style: declarations found by pattern,
+  references by name, always ``heuristic`` or ``unresolved`` and the file
+  reported as ``partial``.
 * **C and C++**: the same lexical index, for HLS sources and Nios II/V
   or HPS software next to the HDL: ``#define`` macros, ``struct``,
   ``union``, ``enum`` and ``class`` names, ``typedef`` and ``using``

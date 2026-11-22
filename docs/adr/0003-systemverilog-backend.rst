@@ -4,8 +4,8 @@
 ADR-0003: SystemVerilog backend
 ===============================
 
-:Status: proposed (open)
-:Date: 2026-11-20
+:Status: accepted
+:Date: 2026-11-20, decided 2026-11-22
 
 Context
 -------
@@ -32,12 +32,58 @@ sv-parser in process
 Decision
 --------
 
-Not decided. Until it is:
+slang, chosen by the owner (2026-11-22), as a helper process. With it the
+owner approved slang as an external program in the sense of the project
+rules; it is the only one.
 
-* the frontend implements ``Frontend`` and reports every file as
-  ``skipped`` (``not implemented``);
-* neither backend is a dependency of any crate other than
-  ``lutshark-hdl-verilog``, and only behind a Cargo feature;
-* no code or documentation assumes the outcome.
+Process and files
+   ``lutshark-hdl-verilog`` (Cargo feature ``slang``) writes the
+   Verilog/SystemVerilog files of a commit into a private directory
+   (mode 0700) below ``$TMPDIR``, with their repository paths, runs
+   ``slang --ast-json - --ast-json-source-info --diag-json ...`` there and
+   removes the directory afterwards. Every directory with a source file is
+   an include directory; ``.vh``/``.svh`` files are only included, not
+   compiled. ``--ignore-unknown-modules`` keeps elaborating around missing
+   vendor IP. This is the second exception to "frontends do no I/O" (after
+   the VHDL libraries, ADR-0013): repository content does reach the disk,
+   but only a temporary directory of the isolated helper, never the
+   repository or anything shared.
+Isolation
+   Like the VHDL frontend, the server runs it as ``lutshark frontend
+   hdl-verilog`` with address-space and CPU limits, which slang inherits;
+   the helper kills slang after 150 s, the server the helper after 180 s.
+   The container needs a writable ``/tmp`` (a ``tmpfs`` in
+   ``compose.yaml``).
+Binary
+   slang 12.2, built in the ``Containerfile`` from the source tarball
+   pinned by checksum, with libstdc++ linked statically for the distroless
+   runtime image; installed as ``/usr/local/bin/slang``. Found also through
+   ``LUTSHARK_SLANG`` or ``PATH``. Without it the frontend accepts no file
+   and Verilog stays with the lexical index (ADR-0005).
+Conversion
+   slang elaborates every instance, so declarations are identified by
+   kind, file, line, column and name, and references are deduplicated.
+   Symbols: module and interface definitions, ports (parent: their
+   module; the net behind an ANSI port is the port), nets, variables,
+   parameters, subroutines, instances. Every name use is ``resolved``. A
+   use is ``drive`` as an assignment target (not the index of a select) or
+   connected to an ``Out`` port, ``read`` when connected to an ``In`` port
+   or anywhere else, ``port connection`` for ``InOut``/``Ref`` ports and
+   for ports of unknown modules; the port and instance are in the detail.
+   An instance of a module slang does not have is an unresolved
+   instantiation of that name, and the names of its ports are unresolved
+   uses at the connection, so that the cross-language and Platform
+   Designer passes can link them (a generated system module, a VHDL
+   entity). A file with slang errors is ``partial`` with the first error;
+   binary files (encrypted IP) are skipped.
 
-The decision is expected after the first trial on a real Quartus project.
+Consequences
+------------
+
+* Verilog links are ``resolved``, with drivers and readers, as the VHDL
+  ones (ADR-0013); reference scenario 2 is answered for both languages.
+* The image contains a second binary (about 13 MB) and builds it from
+  source (a few minutes); CI installs the release binary pinned by
+  checksum to run the frontend's tests.
+* Positions of unknown modules' port names are those of their
+  connections: slang does not report the position of the formal.

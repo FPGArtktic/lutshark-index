@@ -112,19 +112,19 @@ flowchart LR
   G --> T["tcl frontend<br/>sandboxed Tcl:<br/>SDC QSF QIP _hw.tcl"]
   G --> Q["qsys frontend<br/>Platform Designer XML:<br/>.qsys .ip"]
   G --> V["vhdl frontend<br/>vhdl_lang analysis:<br/>drivers, readers"]
-  G --> L["lexical frontend<br/>Verilog, C/C++, other Tcl"]
-  G --> H["semantic Verilog<br/>(planned)"]
+  G --> H["verilog frontend<br/>slang elaboration:<br/>drivers, readers"]
+  G --> L["lexical frontend<br/>C/C++, other Tcl"]
   T --> K["link constraints to top-level ports;<br/>link Platform Designer<br/>components, interfaces, HDL ports"]
   Q --> K
   V --> K
+  H --> K
   L --> K
-  H -.-> K
   K --> S[("index per commit")]
   S --> W["web UI<br/>and /api/v1"]
   classDef done fill:#e5f0fb,stroke:#1a73c8,color:#1d2329
   classDef data fill:#e8f5ee,stroke:#1d8a4e,color:#1d2329
   classDef todo fill:#f8fafb,stroke:#8d97a1,color:#66707a,stroke-dasharray:4 3
-  class G,T,Q,V,L,K,W done
+  class G,T,Q,V,H,L,K,W done
   class R,S data
   class H todo
 ```
@@ -166,10 +166,11 @@ the [use cases](docs/user/use-cases.rst).
 
 Working today: browsing, syntax colouring, the VHDL frontend (analysis
 with `vhdl_lang` and the IEEE libraries: names `resolved` by VHDL rules,
-drivers, readers and port connections told apart), the lexical
-cross-reference index for Verilog/SystemVerilog and C/C++ (Elixir-style:
-declarations by pattern, references by name, always `heuristic` or
-`unresolved`), the Tcl sandbox
+drivers, readers and port connections told apart), the Verilog and
+SystemVerilog frontend (elaboration with slang, the same kinds of links),
+the lexical cross-reference index for C/C++ (Elixir-style: declarations
+by pattern, references by name, always `heuristic` or `unresolved`), the
+Tcl sandbox
 with constraint and clock references, Platform Designer navigation
 (`.qsys`, `.ip`, `_hw.tcl` down to the HDL port), comparing versions, the Markdown viewer, coverage reports,
 review comments, findings tagged with Common Criteria components,
@@ -180,9 +181,8 @@ bundled Quartus fixtures (`tests/fixtures/quartus/`: plain Verilog,
 nested Platform Designer systems, Cyclone V HPS; all compile in Quartus
 Prime Lite 25.1) and on several public Quartus repositories.
 
-Not yet: the semantic Verilog/SystemVerilog frontend (slang, ADR-0003:
-elaboration, drivers vs. loads for Verilog); VHDL library mapping from
-QSF/QIP. Names from the Synopsys VHDL packages (`std_logic_unsigned`
+Not yet: VHDL library mapping from QSF/QIP; Quartus include paths from
+the QSF for Verilog (every directory of the commit is searched). Names from the Synopsys VHDL packages (`std_logic_unsigned`
 and similar) stay unresolved: their licence is not compatible, so they
 are not shipped (ADR-0013).
 

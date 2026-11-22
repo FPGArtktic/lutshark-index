@@ -23,7 +23,7 @@ Crates
      lex [label="lutshark-lexical\nlexical index, colouring"];
      qsys [label="lutshark-qsys\nPlatform Designer XML"];
      pdf [label="lutshark-pdf\nTypst, PDF reports"];
-     v [label="lutshark-hdl-verilog\n(backend open, ADR-0003)", style="rounded,dashed,filled"];
+     v [label="lutshark-hdl-verilog\nslang helper, ADR-0003"];
      vh [label="lutshark-hdl-vhdl\nvhdl_lang, ADR-0013"];
      model [label="lutshark-model\ntypes, Frontend trait", fillcolor="#e8f5ee", color="#1d8a4e"];
      web -> {auth store git tcl lex qsys pdf v vh};
@@ -53,8 +53,8 @@ Data flow
        tcl [label="tcl\nSDC QSF QIP _hw.tcl"];
        qsys [label="qsys\n.qsys systems"];
        vhdl [label="vhdl\nvhdl_lang"];
-       lex [label="lexical\nVerilog, C/C++,\nother Tcl"];
-       hdl [label="verilog\n(stub)", style="rounded,dashed,filled"];
+       lex [label="lexical\nC/C++, other Tcl"];
+       hdl [label="verilog\nslang"];
      }
      link [label="hdl_link\ncross-language instances;\nconstraints::link\nports, top entity;\nplatform::link\nPlatform Designer"];
      store [label="IndexStore\nper commit", shape=cylinder, fillcolor="#e8f5ee", color="#1d8a4e"];
