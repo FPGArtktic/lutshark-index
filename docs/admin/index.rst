@@ -7,6 +7,7 @@ Administration
 .. toctree::
    :maxdepth: 1
 
+   installation
    configuration
    repositories
    authentication

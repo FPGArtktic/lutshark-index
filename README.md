@@ -179,6 +179,23 @@ Not yet: semantic HDL frontends (elaboration, drivers vs. loads,
 `include` links; the SystemVerilog backend is an open decision,
 ADR-0003).
 
+## Install
+
+Step by step, from a bare Linux host to a running server with login and
+roles: [docs/admin/installation.rst](docs/admin/installation.rst). In
+short:
+
+```sh
+LUTSHARK_BUILD_COMMIT="$(git rev-parse HEAD)" docker compose build
+mkdir -p repos && git clone --mirror <your-repo-url> repos/<name>.git
+docker compose up -d
+printf '%s\n' 'a long passphrase' | docker compose exec -T lutshark \
+    lutshark user --config /etc/lutshark/lutshark.toml add admin --role admin
+```
+
+There is no default account or password; the first administrator is
+created as above. Use HTTPS for access from other machines.
+
 ## Try the demo
 
 One command builds the container image, downloads a few public Quartus
