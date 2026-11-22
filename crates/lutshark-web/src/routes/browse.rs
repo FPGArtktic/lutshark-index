@@ -1330,14 +1330,38 @@ pub(super) async fn ident_page(
             return page_denied(&state, &headers, &crate::Denied::Internal);
         }
     };
-    // Prefer the spelling of the declaration (VHDL is case-insensitive).
-    let shown = ident
-        .definitions
-        .first()
-        .map_or(requested, |d| d.name.clone());
+    // The name as written when a declaration has it; otherwise the
+    // spelling of the first declaration (lookup ignores case for VHDL).
+    let shown = if ident.definitions.iter().any(|d| d.name == requested) {
+        requested
+    } else {
+        ident
+            .definitions
+            .first()
+            .map_or(requested, |d| d.name.clone())
+    };
     let compact = params.view.as_deref() == Some("compact");
     render_ident(
         &state, &headers, &principal, &info, &v, &shown, &ident, compact,
+    )
+}
+
+/// Says so when declarations that differ only in case are listed together:
+/// lookup ignores case because VHDL does, Verilog does not.
+fn case_note(ident: &lutshark_store::Identifier) -> String {
+    let spellings: std::collections::BTreeSet<&str> =
+        ident.definitions.iter().map(|d| d.name.as_str()).collect();
+    if spellings.len() < 2 {
+        return String::new();
+    }
+    let list: Vec<String> = spellings
+        .iter()
+        .map(|n| format!("<code>{}</code>", escape(n)))
+        .collect();
+    format!(
+        "<p class=\"subtitle note\">Names are compared without regard to case, because VHDL is \
+         case-insensitive: this page lists {}. In Verilog and SystemVerilog these are different names.</p>",
+        list.join(", ")
     )
 }
 
@@ -1418,9 +1442,10 @@ fn render_ident(
     let body = format!(
         "<div class=\"toolbar\"><h1 class=\"crumbs\"><a href=\"{root}\">{proj}</a> <span class=\"sep\">/</span> \
          <span class=\"identname\">{name}</span></h1>{panel}</div>\
-         <p class=\"subtitle\">{nd} declaration{pd} &middot; {nr} reference{pr}{totals}</p>{legend}\
+         <p class=\"subtitle\">{nd} declaration{pd} &middot; {nr} reference{pr}{totals}</p>{case}{legend}\
          <h2 class=\"section\">Defined in</h2>{defs}\
          <h2 class=\"section\">Referenced in <a class=\"viewswitch\" href=\"{switch}\">{switch_label}</a></h2>{refs}",
+        case = case_note(ident),
         totals = if ident.references.is_empty() {
             String::new()
         } else {

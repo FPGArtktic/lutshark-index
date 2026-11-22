@@ -337,6 +337,12 @@ async fn identifier_page_lists_definitions_and_references() {
     // Without the parameter nothing is marked.
     let (_, _, plain) = get(&app, "/p/demo/latest/source/rtl/top.v").await;
     assert!(!plain.contains("mark-def") && !plain.contains("markbar"));
+    // The name is shown as asked for when a declaration has that spelling.
+    let (_, _, upper) = get(&app, "/p/demo/latest/ident/CLK").await;
+    assert!(
+        upper.contains("<span class=\"identname\">clk</span>"),
+        "{upper}"
+    );
     // Unknown names give an honest empty page, not an error.
     let (status, _, body) = get(&app, "/p/demo/latest/ident/nothing_here").await;
     assert_eq!(status, StatusCode::OK);
