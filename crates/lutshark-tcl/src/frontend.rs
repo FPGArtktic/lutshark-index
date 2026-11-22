@@ -289,6 +289,26 @@ fn reference(
     }
 }
 
+/// Options of `set_location_assignment` that take a value.
+const LOCATION_OPTIONS: &[&str] = &["-to", "-from", "-comment", "-tag", "-section_id", "-entity"];
+
+/// The device pin a `set_location_assignment` names (`PIN_A8`), if any.
+#[must_use]
+pub fn location_pin(record: &CommandRecord) -> Option<&str> {
+    if record.command != "set_location_assignment" {
+        return None;
+    }
+    let mut args = record.args.iter();
+    while let Some(a) = args.next() {
+        if LOCATION_OPTIONS.contains(&a.as_str()) {
+            args.next();
+        } else if !a.starts_with('-') {
+            return Some(a);
+        }
+    }
+    None
+}
+
 /// The component a `_hw.tcl` file describes: symbols for the component and
 /// its interfaces, references from interface ports to their interface and
 /// to the HDL port, and the fileset top-level modules.
@@ -535,6 +555,25 @@ impl Frontend for TclFrontend {
             if *lang == Language::HwTcl {
                 hw_component(*lang, eval, &prov, &mut out)?;
             }
+            // Device pins, so that a search for PIN_A8 finds its assignment.
+            for rec in &eval.records {
+                let Some(pin) = location_pin(rec) else {
+                    continue;
+                };
+                let id = record_id("pin", rec, pin)?;
+                if out.symbols.iter().any(|s| s.id == id) {
+                    continue;
+                }
+                out.symbols.push(Symbol {
+                    id,
+                    name: pin.to_owned(),
+                    kind: SymbolKind::Pin,
+                    language: *lang,
+                    location: rec.location.clone(),
+                    parent: None,
+                    provenance: prov.clone(),
+                });
+            }
         }
 
         for (_, _, eval) in &evaluated {
@@ -614,6 +653,23 @@ impl Frontend for TclFrontend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn location_assignments_declare_their_pin() {
+        let input = input(&[(
+            "top.qsf",
+            "set_location_assignment PIN_A8 -to led[0]\nset_location_assignment -to led[1] PIN_A9\nset_instance_assignment -name IO_STANDARD \"3.3-V LVTTL\" -to led[0]\n",
+        )]);
+        let out = TclFrontend::new().index(&input).unwrap();
+        assert_eq!(out.validate(&input), vec![]);
+        let pins: Vec<(&str, u32)> = out
+            .symbols
+            .iter()
+            .filter(|s| s.kind == SymbolKind::Pin)
+            .map(|s| (s.name.as_str(), s.location.start.line()))
+            .collect();
+        assert_eq!(pins, [("PIN_A8", 1), ("PIN_A9", 2)]);
+    }
     use lutshark_model::{CommitId, SourceFile};
 
     fn input(files: &[(&str, &str)]) -> FrontendInput {

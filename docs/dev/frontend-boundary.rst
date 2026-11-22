@@ -74,7 +74,8 @@ Enumerations
 ``kind`` (symbol)
    ``module``, ``interface``, ``package``, ``entity``, ``architecture``,
    ``port``, ``net``, ``variable``, ``parameter``, ``instance``,
-   ``function``, ``macro``, ``clock``, ``qsys_system``, ``qsys_component``,
+   ``function``, ``macro``, ``type``, ``clock``, ``pin`` (a device pin named
+   by ``set_location_assignment``), ``qsys_system``, ``qsys_component``,
    ``qsys_interface``.
 ``kind`` (reference)
    ``instantiation``, ``drive``, ``read``, ``port_connection``,

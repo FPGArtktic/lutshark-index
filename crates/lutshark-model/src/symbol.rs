@@ -93,6 +93,9 @@ pub enum SymbolKind {
     Type,
     /// Clock created by an SDC command.
     Clock,
+    /// Device pin named by a location assignment
+    /// (`set_location_assignment PIN_A8 -to led[0]`).
+    Pin,
     /// Platform Designer system.
     QsysSystem,
     /// Platform Designer component or IP instance.
