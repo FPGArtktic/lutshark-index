@@ -138,7 +138,7 @@ the [use cases](docs/user/use-cases.rst).
 | **SDC evaluated in the Tcl sandbox** | **Source with syntax colouring** |
 | ![Evaluated SDC with substituted variables and unrolled loops](docs/_static/screenshots/tcl-evaluated.png) | ![Verilog file with colouring and identifier links](docs/_static/screenshots/source-file.png) |
 | **Version panel: branches, tags, commits** | **History of one file** |
-| ![Version panel](docs/_static/screenshots/version-panel.png) | ![Version panel listing only commits that changed the file](docs/_static/screenshots/compare-file-history.png) |
+| ![Version panel](docs/_static/screenshots/version-panel.png) | ![Version panel of a file: its own changes next to branches and tags](docs/_static/screenshots/compare-file-history.png) |
 | **Comparing two tags** | **File diff, side by side** |
 | ![Comparison of v1.0 and latest](docs/_static/screenshots/compare.png) | ![Side-by-side diff](docs/_static/screenshots/diff-split.png) |
 | **A clock and its users (night theme)** | **Unified diff (night theme)** |
@@ -155,8 +155,8 @@ the [use cases](docs/user/use-cases.rst).
 | ![top_sys.qsys with colouring, led_ctrl_0 marked](docs/_static/screenshots/qsys-source.png) | ![Identifier page of the leds interface](docs/_static/screenshots/qsys-ident.png) |
 | **C next to the HDL (neorv32 UART driver)** | **A C function and its callers** |
 | ![C source with syntax colouring](docs/_static/screenshots/c-source.png) | ![Identifier page of a C function](docs/_static/screenshots/c-ident.png) |
-| **Symbol search** | **Coverage of a version** |
-| ![Search results](docs/_static/screenshots/search.png) | ![Coverage report of one version](docs/_static/screenshots/coverage-report.png) |
+| **Symbol search** | **Index completeness of a version** |
+| ![Search results](docs/_static/screenshots/search.png) | ![Index completeness of one version](docs/_static/screenshots/coverage-report.png) |
 | **Projects** | **Login (local users)** |
 | ![Project list](docs/_static/screenshots/projects.png) | ![Login page](docs/_static/screenshots/login.png) |
 

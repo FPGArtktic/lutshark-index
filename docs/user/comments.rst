@@ -16,8 +16,9 @@ evaluation may describe vulnerabilities before they are fixed. See
 :doc:`../admin/authentication` for comments without login.
 
 .. figure:: ../_static/screenshots/comments-file.png
-   :alt: File view with highlighted commented lines, a thread with two
-         comments below its last line and a reply box
+   :alt: blinky_top.v in the latest version: commented lines marked, the
+         thread on line 12 written at v1.1 with its finding, three comments
+         and the reply button
    :width: 100%
 
    A thread below the lines it is about. Commented lines are highlighted
@@ -42,7 +43,8 @@ Comments are plain text: line breaks are kept, nothing is interpreted as
 HTML or Markdown.
 
 .. figure:: ../_static/screenshots/comments-new.png
-   :alt: New comment form below line 12 with the line range and a text box
+   :alt: New comment form below lines 12 to 14 with the line range, the
+         commit and a text box
    :width: 100%
 
    A new thread on lines 12 to 14.

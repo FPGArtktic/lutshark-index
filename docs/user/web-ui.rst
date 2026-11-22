@@ -10,7 +10,8 @@ version can be shared in review notes. For step-by-step audit questions,
 see :doc:`use-cases`.
 
 .. figure:: ../_static/screenshots/projects.png
-   :alt: Project list with latest commit, tag count and date per project
+   :alt: Project list with latest commit, tag count, date and the files
+         per language of each project
    :width: 100%
 
    The project list: every git repository in the repositories directory.
@@ -212,10 +213,12 @@ marked), its kind and its language; files whose path contains the text
 are listed under *Files*.
 
 .. figure:: ../_static/screenshots/search.png
-   :alt: Search results for clk with ports and clocks
+   :alt: Search results for clk in demo-blinky with three ports and a
+         clock, and the scope line with a link to search all projects
    :width: 100%
 
-   Searching for ``clk``: ports and clocks, grouped by project.
+   Searching for ``clk`` from inside ``demo-blinky``: the search covers
+   that project and version; *Search all projects* widens it.
 
 SDC and QSF files: the Tcl sandbox
 ----------------------------------
@@ -434,13 +437,14 @@ understood), *skipped*, *lexical only* (by design, see
 group; every file links to the file at that commit.
 
 .. figure:: ../_static/screenshots/coverage.png
-   :alt: Coverage overview with totals and one row per project
+   :alt: Index completeness overview with totals and one row per project
    :width: 100%
 
    The index completeness overview: the latest version of every project.
 
 .. figure:: ../_static/screenshots/coverage-report.png
-   :alt: Coverage report of demo-blinky with a status and reason per file
+   :alt: Index completeness of demo-blinky with a status and reason per
+         file
    :width: 100%
 
    The report of one version: every file with its status and reason.
@@ -494,7 +498,8 @@ lutshark itself: the page points to ``docs/user/`` in the source code of
 the running version.
 
 .. figure:: ../_static/screenshots/about.png
-   :alt: About page with version, commit and source link
+   :alt: About page with version, commit, source link, the confidence
+         levels and the start of the frontend table
    :width: 100%
 
    About this build.

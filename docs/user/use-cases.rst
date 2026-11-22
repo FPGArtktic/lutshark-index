@@ -289,8 +289,8 @@ something; *lexical only* files are covered as designed, with heuristic
 links. A file that was skipped cannot contribute references.
 
 .. figure:: ../_static/screenshots/coverage-report.png
-   :alt: Coverage report of demo-blinky with counts per status and a reason
-         for each file
+   :alt: Index completeness of demo-blinky with counts per status and a
+         reason for each file
    :width: 100%
 
    Coverage of a version. HDL files are *lexical only* while only the
