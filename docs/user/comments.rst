@@ -26,7 +26,8 @@ evaluation may describe vulnerabilities before they are fixed. See
 Writing a comment
 -----------------
 
-1. Open the file in the version you are reviewing.
+1. Open the file in the version you are reviewing (or the diff of a
+   change: its right-hand line numbers carry the same **+**).
 2. Click the **+** next to a line number (faint on every line, full colour
    under the pointer). A form opens below the line, with the file, the line
    range and the commit it will be anchored to; change *to* for a range.

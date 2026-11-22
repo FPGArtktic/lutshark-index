@@ -408,6 +408,23 @@ async fn compare_versions_lists_changes_and_diffs_files() {
 }
 
 #[tokio::test]
+async fn diff_lines_offer_a_comment_on_the_compared_version() {
+    let url = "/p/demo/compare/file?from=v1.0&to=latest&path=rtl%2Ftop.v";
+    let (auditor, _) = app("diffc", Role::Auditor);
+    let (_, _, body) = get(&auditor, url).await;
+    assert!(
+        body.contains(
+            "<a class=\"addc\" href=\"/p/demo/latest/source/rtl/top.v?comment=1#new\" \
+             title=\"Comment on line 1 in latest\">+</a>"
+        ),
+        "{body}"
+    );
+    let (viewer, _) = app("diffv", Role::Viewer);
+    let (_, _, body) = get(&viewer, url).await;
+    assert!(!body.contains("class=\"addc\""), "viewers cannot comment");
+}
+
+#[tokio::test]
 async fn compare_shows_commit_messages_and_authors() {
     let (app, _) = app("commits", Role::Viewer);
     // One commit apart: the commit card with the full message and author.

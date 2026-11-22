@@ -662,6 +662,23 @@ pub(super) async fn file_diff_page(
     };
     let src_old = |l: usize| format!("{}#L{l}", path_url(name, &pair.from.name, path.as_str()));
     let src_new = |l: usize| format!("{}#L{l}", path_url(name, &pair.to.name, path.as_str()));
+    // The `+` of the file view on the compared side: a comment is anchored
+    // to that version's line, like one written in the file itself.
+    let can_comment = principal.can(Permission::Comment);
+    let file_new = path_url(name, &pair.to.name, path.as_str());
+    let add = |j: usize| {
+        if can_comment {
+            let line_no = j + 1;
+            format!(
+                "<a class=\"addc\" href=\"{}\" title=\"Comment on line {line_no} in {}\">+</a>",
+                escape(&format!("{file_new}?comment={line_no}#new")),
+                escape(&pair.to.name),
+            )
+        } else {
+            String::new()
+        }
+    };
+    let num_new = |j: usize| num(&src_new, j, &add(j));
     let line = |v: &[String], i: usize| v.get(i).map_or("", String::as_str).to_owned();
 
     let mut rows = String::new();
@@ -688,9 +705,9 @@ pub(super) async fn file_diff_page(
                         let _ = write!(
                             rows,
                             "<tr class=\"eq\">{}{}{}{}</tr>",
-                            num(&src_old, i),
+                            num(&src_old, i, ""),
                             cell(&line(&old_lines, i), ""),
-                            num(&src_new, j),
+                            num_new(j),
                             cell(&line(&new_lines, j), "")
                         );
                     }
@@ -705,16 +722,13 @@ pub(super) async fn file_diff_page(
                             "<tr>{}{}{}{}</tr>",
                             left.map_or_else(
                                 || "<td class=\"ln none\"></td>".to_owned(),
-                                |i| num(&src_old, i)
+                                |i| num(&src_old, i, "")
                             ),
                             left.map_or_else(
                                 || "<td class=\"src none\"></td>".to_owned(),
                                 |i| cell(&line(&old_lines, i), "del")
                             ),
-                            right.map_or_else(
-                                || "<td class=\"ln none\"></td>".to_owned(),
-                                |j| num(&src_new, j)
-                            ),
+                            right.map_or_else(|| "<td class=\"ln none\"></td>".to_owned(), num_new),
                             right.map_or_else(
                                 || "<td class=\"src none\"></td>".to_owned(),
                                 |j| cell(&line(&new_lines, j), "ins")
@@ -727,8 +741,8 @@ pub(super) async fn file_diff_page(
                         let _ = write!(
                             rows,
                             "<tr class=\"eq\">{}{}{}</tr>",
-                            num(&src_old, i),
-                            num(&src_new, j),
+                            num(&src_old, i, ""),
+                            num_new(j),
                             cell(&line(&new_lines, j), "")
                         );
                     }
@@ -738,7 +752,7 @@ pub(super) async fn file_diff_page(
                         let _ = write!(
                             rows,
                             "<tr>{}<td class=\"ln none\"></td>{}</tr>",
-                            num(&src_old, i),
+                            num(&src_old, i, ""),
                             cell(&line(&old_lines, i), "del")
                         );
                     }
@@ -746,7 +760,7 @@ pub(super) async fn file_diff_page(
                         let _ = write!(
                             rows,
                             "<tr><td class=\"ln none\"></td>{}{}</tr>",
-                            num(&src_new, j),
+                            num_new(j),
                             cell(&line(&new_lines, j), "ins")
                         );
                     }
@@ -787,9 +801,10 @@ fn constraint_sides(
     Some((lang, side(old), side(new)))
 }
 
-fn num(src: &dyn Fn(usize) -> String, i: usize) -> String {
+/// Line-number cell of 0-based line `i`; `add` goes before the number.
+fn num(src: &dyn Fn(usize) -> String, i: usize, add: &str) -> String {
     format!(
-        "<td class=\"ln\"><a href=\"{}\">{}</a></td>",
+        "<td class=\"ln\">{add}<a href=\"{}\">{}</a></td>",
         escape(&src(i + 1)),
         i + 1
     )

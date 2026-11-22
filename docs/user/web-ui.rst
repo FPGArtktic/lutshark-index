@@ -356,6 +356,11 @@ expands to. Line numbers open the line that issued the command, in that
 version. When either version was only partially evaluated the section
 says so instead of claiming that nothing changed.
 
+Users who may comment see the ``+`` of the file view on the line numbers
+of the compared version (the right-hand side): it opens that line in the
+file at that version with the new-comment form, so the comment is
+anchored to the compared version.
+
 .. figure:: ../_static/screenshots/diff-split.png
    :alt: Side-by-side diff of blinky_top.v
    :width: 100%
