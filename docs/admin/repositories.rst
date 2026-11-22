@@ -79,6 +79,14 @@ part of every commit that points there and lets you browse them under
 that path. A submodule whose commit no project has is listed in the
 index completeness with its URL and commit. See ADR-0015.
 
+.. figure:: ../_static/screenshots/submodule-mount.png
+   :alt: Directory neorv32 of neorv32-setups with the note that its files
+         come from project neorv32 at commit b3f390870f77
+   :width: 100%
+
+   The submodule ``neorv32`` of neorv32-setups, mounted from the project
+   ``neorv32``.
+
 Builds
 ------
 
@@ -99,6 +107,15 @@ the builds from:
 
 Files that belong to no build are compiled together, split where copies
 of a design unit in different board directories would collide.
+
+.. figure:: ../_static/screenshots/coverage-makefile.png
+   :alt: Index completeness of verilog-ethernet with 102 build files and
+         Makefiles with gaps listed as incomplete
+   :width: 100%
+
+   verilog-ethernet: board Makefiles read without gaps are *build files*;
+   a Makefile with a word that was not evaluated is *incomplete*, with the
+   reason.
 
 Declaring a build
 ~~~~~~~~~~~~~~~~~

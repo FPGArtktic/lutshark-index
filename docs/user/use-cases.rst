@@ -98,7 +98,8 @@ often depends on which pins a signal really leaves on and how it is timed.
       :width: 100%
 
       ``led``: twelve pin assignments in the QSF and one output delay in the
-      SDC, all ``resolved``.
+      SDC, inside a ``foreach`` loop that the sandbox evaluated once per
+      iteration (22 references), all ``resolved``.
 
 3. Click a line number. The file opens at that line (blue) and every other
    line that uses ``led`` is marked with an amber bar; the bar above the
@@ -293,9 +294,9 @@ links. A file that was skipped cannot contribute references.
          reason for each file
    :width: 100%
 
-   Coverage of a version. HDL files are *lexical only* while only the
-   lexical index covers them; ``.qsys`` files are ``indexed`` by the
-   Platform Designer frontend.
+   Coverage of a version: every file with its status and, where the
+   index is not complete, the reason. demo-blinky is fully indexed by the
+   Verilog frontend and the Tcl sandbox.
 
 From a comment to the evaluation report
 ---------------------------------------

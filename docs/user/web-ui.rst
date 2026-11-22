@@ -135,7 +135,8 @@ looking at. Switching the version keeps you on the identifier.
    :width: 100%
 
    The port ``led``: declared in ``blinky_top.v``, constrained by twelve
-   QSF lines and one SDC line.
+   QSF lines and one SDC line in a ``foreach`` loop, which the sandbox
+   evaluated once per iteration (22 references).
 
 References are grouped into sections, in the order an audit asks:
 *Constrained by* (QSF/SDC lines), *Instantiated in*, *Driven at*, *Read
@@ -182,9 +183,27 @@ marked line makes it the current one.
 
    ``blinky_top.v`` opened from the page of ``led``.
 
-The HDL links come from a lexical index (ADR-0005): they are leads, not
-proofs. Constraint and clock links come from the Tcl sandbox and can be
-``resolved``.
+HDL links come from the semantic frontends where they ran (slang for
+Verilog/SystemVerilog, ``vhdl_lang`` for VHDL; ADR-0003, ADR-0013) and are
+``resolved``; files they did not take keep the links of the lexical index
+(ADR-0005), which are leads, not proofs. Constraint and clock links come
+from the Tcl sandbox and can be ``resolved``.
+
+A file shared by several builds (Quartus projects, Makefiles, declared
+builds; see :doc:`../admin/repositories`) is compiled in each of them, and
+a line can link to different declarations in different builds. Such
+references name the builds they come from, so that two resolved links on
+one line are not a contradiction:
+
+.. figure:: ../_static/screenshots/ident-builds.png
+   :alt: Identifier page of neorv32_imem: line 917 of neorv32_top.vhd
+         links to the generic memory in two builds, to the iCE40 memory in
+         a declared osflow build, and is unresolved in a Quartus project
+         whose file list lacks the memory
+   :width: 100%
+
+   ``neorv32_imem`` in neorv32-setups: one instance, three answers, each
+   with its builds.
 
 Clocks declared with ``create_clock`` or ``create_generated_clock`` are
 identifiers too: the declaration is the line that creates the clock

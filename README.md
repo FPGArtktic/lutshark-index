@@ -86,6 +86,7 @@ next one. lutshark-index is designed to produce that evidence:
 | **Platform Designer** | `.qsys` systems (Standard and Pro) and IP-XACT `.ip` files are read as XML: instances link to their `_hw.tcl` component, sub-system or `.ip` file, connections and exports to the component's interface (with the base address of Avalon/AXI connections), `_hw.tcl` interface ports to the HDL port, and the HDL instantiation of a system and its generated `<export>_<signal>` ports back to the system. Quartus library IP that is not in the repository stays `unresolved`, with the reason. |
 | **Compare versions** | Any two versions: commits in between (message, author, date), changed files with line counts, and per-file diffs side by side or unified, with colouring and links. |
 | **Markdown and images** | READMEs and `.md` files rendered like on GitHub, safely: raw HTML shown as text, images of the repository shown, remote images never loaded, links kept inside the browser. Image files open as pictures. |
+| **Builds and submodules** | Each Quartus project, Makefile file list and declared build is compiled on its own, so two boards with their own copy of a module never mix; git submodules are mounted from the project that holds their commit. |
 | **Index completeness** | Per version (the coverage report), every file is `indexed`, `partial`, `skipped` or `failed`, with the reason. |
 | **Review comments** | Threads on a line or line range at a commit, like comments in Word: replies, resolve/reopen, edit history, soft delete; nothing is ever removed. Shown on other versions only where the lines are unchanged, otherwise listed as *outdated*, never moved. Auditors and admins only. |
 | **Findings (Common Criteria)** | **Mark as Common Criteria finding** on a thread: verdict pass/fail/inconclusive/n/a and CC components from built-in CC 3.1 R5 and CC:2022 catalogues or your own catalogue files. **CC findings** tab with counts per verdict and a filter per component; every classification is kept in the history. |
@@ -181,11 +182,17 @@ bundled Quartus fixtures (`tests/fixtures/quartus/`: plain Verilog,
 nested Platform Designer systems, Cyclone V HPS; all compile in Quartus
 Prime Lite 25.1) and on several public Quartus repositories.
 
-HDL is compiled per Quartus project from the QSF/QIP file lists, with
-their libraries, include paths and macros (ADR-0014); projects that only
-Makefiles describe are separated per board directory. Names from the Synopsys VHDL packages (`std_logic_unsigned`
-and similar) stay unresolved: their licence is not compatible, so they
-are not shipped (ADR-0013).
+HDL is compiled per build: per Quartus project from the QSF/QIP file
+lists, with their libraries, include paths and macros (ADR-0014); per
+Makefile from its Verilog file lists, read as text and never run; and per
+build an administrator declares in the configuration for what only
+running the build system would reveal (ADR-0016). A line that links to
+different declarations in different builds names its builds. Files of no
+build are separated per board directory. Git submodules are indexed when
+the repositories directory holds their commit (ADR-0015). Names from the
+Synopsys VHDL packages (`std_logic_unsigned` and similar) stay
+unresolved: their licence is not compatible, so they are not shipped
+(ADR-0013).
 
 ## Install
 
