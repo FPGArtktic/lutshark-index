@@ -282,6 +282,7 @@ impl Frontend for LexicalFrontend {
 
         // Symbols.
         let mut by_name: BTreeMap<String, Vec<(usize, SymbolId)>> = BTreeMap::new();
+        let mut emitted: std::collections::BTreeSet<SymbolId> = std::collections::BTreeSet::new();
         for (fi, file) in files.iter_mut().enumerate() {
             let mut ids = Vec::with_capacity(file.facts.decls.len());
             for d in &file.facts.decls {
@@ -298,6 +299,12 @@ impl Frontend for LexicalFrontend {
                 ids.push(id);
             }
             for (di, d) in file.facts.decls.iter().enumerate() {
+                // The same declaration found twice (the heuristics see both
+                // branches of an `#if`) is one symbol; a duplicate id would
+                // make the whole commit's output invalid.
+                if !emitted.insert(ids[di].clone()) {
+                    continue;
+                }
                 let pos = file.lines.position(d.offset);
                 out.symbols.push(Symbol {
                     id: ids[di].clone(),

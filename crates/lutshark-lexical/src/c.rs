@@ -570,6 +570,15 @@ fn structure(code: &[(Tok, &str)], facts: &mut FileFacts) {
                     *p = parens;
                 }
             }
+            "}" if stack.is_empty() => {
+                // More closing than opening braces: the source is not
+                // preprocessed, so both branches of an `#if`/`#else` that
+                // each close a block are seen. Stay at file level and end
+                // the statement, never pop the file-level start.
+                if let Some(s) = starts.last_mut() {
+                    *s = j + 1;
+                }
+            }
             "}" => {
                 let closed = stack.pop();
                 starts.pop();
@@ -669,6 +678,26 @@ fn open_scope(stack: &[Scope], stmt: &[(Tok, &str)], facts: &mut FileFacts) -> S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn braces_in_both_preprocessor_branches_do_not_repeat_a_declaration() {
+        // From coremark (neorv32): both branches close the loop body.
+        let src = "int f(int x);\n\
+                   int g(int n) {\n  while (n) {\n    n--;\n#if DEBUG\n    puts(\"x\");\n  }\n\
+                   #else\n  }\n#endif\n  while (n) {\n#if DEBUG\n  }\n#else\n  }\n#endif\n\
+                   return n;\n}\n\
+                   int h(void) { return 0; }\nint k(void) { return 1; }\n";
+        let d = decls(src);
+        let f = d.iter().filter(|(n, _)| n == "f").count();
+        assert_eq!(f, 0, "a prototype is not a declaration: {d:?}");
+        assert!(has(src, "g", SymbolKind::Function), "{d:?}");
+        assert!(has(src, "h", SymbolKind::Function), "{d:?}");
+        assert!(has(src, "k", SymbolKind::Function), "{d:?}");
+        let mut seen = std::collections::BTreeSet::new();
+        for x in analyse(src).decls {
+            assert!(seen.insert((x.offset, x.name.clone())), "duplicate {x:?}");
+        }
+    }
 
     fn decls(src: &str) -> Vec<(String, SymbolKind)> {
         analyse(src)
