@@ -11,6 +11,8 @@
 //! while any other partial file contained something that was not
 //! understood, such as SDC commands the sandbox did not execute. Mixing
 //! both under one badge hid the real gaps among a hundred expected rows.
+//! Makefiles whose file lists were read without gaps are *build files*,
+//! also by design (ADR-0016).
 //!
 //! The JSON API keeps the four statuses of the model.
 
@@ -29,16 +31,18 @@ pub(super) enum Group {
     Incomplete,
     Skipped,
     Lexical,
+    Build,
     Indexed,
 }
 
 impl Group {
     /// All groups, most urgent first.
-    pub(super) const ALL: [Self; 5] = [
+    pub(super) const ALL: [Self; 6] = [
         Self::Failed,
         Self::Incomplete,
         Self::Skipped,
         Self::Lexical,
+        Self::Build,
         Self::Indexed,
     ];
 
@@ -49,6 +53,7 @@ impl Group {
             Self::Incomplete => "incomplete",
             Self::Skipped => "skipped",
             Self::Lexical => "lexical",
+            Self::Build => "build",
             Self::Indexed => "indexed",
         }
     }
@@ -57,6 +62,7 @@ impl Group {
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Lexical => "lexical only",
+            Self::Build => "build files",
             other => other.key(),
         }
     }
@@ -68,6 +74,7 @@ impl Group {
             Self::Incomplete => "parts not understood: read the reason",
             Self::Skipped => "not indexed",
             Self::Lexical => "by design: links are heuristic",
+            Self::Build => "Makefiles read for their file lists",
             Self::Indexed => "fully indexed",
         }
     }
@@ -85,6 +92,11 @@ impl Group {
             CoverageStatus::Partial { reason } if lutshark_lexical::is_by_design(reason) => {
                 Self::Lexical
             }
+            CoverageStatus::Partial { reason }
+                if reason.starts_with(lutshark_build::REASON_READ) =>
+            {
+                Self::Build
+            }
             CoverageStatus::Partial { .. } => Self::Incomplete,
         }
     }
@@ -92,7 +104,7 @@ impl Group {
 
 /// Number of files per group.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) struct Counts([usize; 5]);
+pub(super) struct Counts([usize; 6]);
 
 impl Counts {
     pub(super) fn of(report: &CoverageReport) -> Self {
@@ -173,8 +185,9 @@ pub(super) fn project_html(
     };
     let mut body = format!(
         "<p class=\"subtitle\">{}Commit <code>{}</code>: what happened to every file of a type \
-         lutshark-index reads (HDL, C/C++, Quartus Tcl files, Platform Designer files); other \
-         files, such as READMEs or shell scripts, are not indexed and not listed</p>",
+         lutshark-index reads (HDL, C/C++, Quartus Tcl files, Platform Designer files, \
+         Makefiles); other files, such as READMEs or shell scripts, are not indexed and not \
+         listed</p>",
         project.map_or_else(String::new, |p| format!(
             "<a href=\"{}\">{}</a> \u{b7} ",
             escape(&version_url(p, commit.as_str())),
@@ -192,6 +205,14 @@ pub(super) fn project_html(
              so that nothing is hidden. Quartus constraint and component files (SDC, QSF, QIP, \
              <code>_hw.tcl</code>) are evaluated in the Tcl sandbox instead, and their gaps are \
              shown as <span class=\"badge incomplete\">incomplete</span>.</p>",
+        );
+    }
+    if counts.get(Group::Build) > 0 {
+        body.push_str(
+            "<p class=\"legend\"><span class=\"badge build\">build files</span> Makefiles whose \
+             Verilog file lists were read as text, never run; each list is compiled as one build \
+             (ADR-0016). A Makefile with words that were not evaluated or files missing from the \
+             commit is shown as <span class=\"badge incomplete\">incomplete</span>.</p>",
         );
     }
     let mut entries: Vec<_> = report
@@ -282,6 +303,16 @@ mod tests {
                 reason: "malformed XML at line 3".into(),
             },
         );
+        r.record(
+            RepoPath::new("f/Makefile").unwrap(),
+            None,
+            CoverageStatus::Partial {
+                reason: format!(
+                    "{}: 3 Verilog files from SYN_FILES",
+                    lutshark_build::REASON_READ
+                ),
+            },
+        );
         r
     }
 
@@ -289,7 +320,7 @@ mod tests {
     fn partial_is_split_by_design_and_real_gaps() {
         let c = Counts::of(&report());
         let got: Vec<usize> = Group::ALL.iter().map(|g| c.get(*g)).collect();
-        assert_eq!(got, [1, 1, 0, 2, 1]);
+        assert_eq!(got, [1, 1, 0, 2, 1, 1]);
     }
 
     #[test]

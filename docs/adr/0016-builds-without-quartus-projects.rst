@@ -61,7 +61,8 @@ Makefiles
    for a tool run in ``fpga/fpga/``). The coverage report lists each
    Makefile that gave a build as *partial*, with the variables used, the
    base directory, the files named but missing and the words not
-   evaluated.
+   evaluated; the *Index completeness* page shows a Makefile read without
+   gaps as a *build file* (by design) and one with gaps as *incomplete*.
 Declared builds
    ``[[repos.builds]]`` in the configuration names a project, a build
    name, an optional top, include directories, macros and file groups

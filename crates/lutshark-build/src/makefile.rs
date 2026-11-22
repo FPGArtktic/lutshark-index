@@ -68,6 +68,30 @@ pub struct MakeBuild {
     pub project: Project,
     /// How it was read: variables, base directory, words left out.
     pub note: String,
+    /// Whether everything named was read: no word left out, no file
+    /// missing from the commit, no append inside a conditional.
+    pub complete: bool,
+}
+
+/// Coverage reason of a Makefile whose file lists were read without gaps,
+/// followed by `: ` and the note. Reading Makefiles this way is by design.
+pub const REASON_READ: &str =
+    "build file: its Verilog file lists were read as text, never run (ADR-0016)";
+
+/// Coverage reason of a Makefile with gaps, followed by `: ` and the note.
+pub const REASON_GAPS: &str = "Makefile read for its file lists only, never run (ADR-0016)";
+
+impl MakeBuild {
+    /// The coverage reason of the Makefile.
+    #[must_use]
+    pub fn reason(&self) -> String {
+        let head = if self.complete {
+            REASON_READ
+        } else {
+            REASON_GAPS
+        };
+        format!("{head}: {}", self.note)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -417,8 +441,11 @@ fn build(file: &SourceFile, resolver: &Resolver) -> Option<MakeBuild> {
     if sources.is_empty() {
         return None;
     }
-    let note = note(sources.len(), &names, base, words.len() - hits.len(), &w);
+    let missing = words.len() - hits.len();
+    let complete = missing == 0 && w.left_out == 0 && w.partial.is_empty();
+    let note = note(sources.len(), &names, base, missing, &w);
     Some(MakeBuild {
+        complete,
         project: Project {
             origin: ProjectOrigin::Makefile {
                 file: file.path.clone(),
@@ -569,6 +596,8 @@ mod tests {
             b[0].note
         );
         assert!(b[0].note.contains("1 word"), "{}", b[0].note);
+        assert!(!b[0].complete && b[0].reason().starts_with(REASON_GAPS));
+        assert!(b[1].complete && b[1].reason().starts_with(REASON_READ));
     }
 
     #[test]

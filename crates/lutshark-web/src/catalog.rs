@@ -410,12 +410,7 @@ fn take_makefiles(
             leftover.coverage.record(
                 f.path.clone(),
                 None,
-                CoverageStatus::Partial {
-                    reason: format!(
-                        "Makefile read for its file lists only, never run (ADR-0016): {}",
-                        m.note
-                    ),
-                },
+                CoverageStatus::Partial { reason: m.reason() },
             );
         }
     }

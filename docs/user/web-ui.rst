@@ -433,8 +433,8 @@ The *Index completeness* page in the sidebar (``auditor`` and ``admin``) lists t
 a project opens its full report. In a project, *Index completeness* next to
 the commit line opens the report of the version you are looking at: every file of that
 commit with its reason, most urgent first: *failed*, *incomplete* (parts not
-understood), *skipped*, *lexical only* (by design, see
-:doc:`concepts`) and *indexed*. Each count tile filters the list to its
+understood), *skipped*, *lexical only* and *build files* (both by design,
+see :doc:`concepts`) and *indexed*. Each count tile filters the list to its
 group; every file links to the file at that commit.
 
 .. figure:: ../_static/screenshots/coverage.png

@@ -93,16 +93,20 @@ A file that is missing from the coverage report is a bug. The web UI
 shows the coverage report as *Index completeness*: to an evaluator,
 "coverage" means test coverage (ATE_COV).
 
-The *Index completeness* page splits ``partial`` in two, because they mean different
-things to an evaluator:
+The *Index completeness* page splits ``partial`` in three, because they mean
+different things to an evaluator:
 
 *lexical only*
    The lexical index reports every HDL, C/C++ and generic Tcl file as
    ``partial`` by design: declarations by pattern, references by name,
    every link heuristic. Expected, and explained once above the table.
+*build files*
+   Makefiles whose Verilog file lists were read as text (never run) without
+   gaps; each list is compiled as one build (ADR-0016). Also by design.
 *incomplete*
    Any other ``partial`` file: something in it was not understood, for
-   example SDC commands the Tcl sandbox did not execute. These are the real
+   example SDC commands the Tcl sandbox did not execute, or a Makefile word
+   with a make function that was not evaluated. These are the real
    gaps of the index and are listed first, after ``failed`` files.
 
 The JSON API keeps the four statuses above.

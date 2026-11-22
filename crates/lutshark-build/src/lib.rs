@@ -23,5 +23,5 @@ pub mod makefile;
 pub mod resolve;
 
 pub use declared::{Build, BuildFiles};
-pub use makefile::{MakeBuild, is_makefile};
+pub use makefile::{MakeBuild, REASON_GAPS, REASON_READ, is_makefile};
 pub use resolve::Resolver;
