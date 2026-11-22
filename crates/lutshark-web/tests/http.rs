@@ -403,6 +403,12 @@ async fn about_page_is_public_and_links_source() {
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("/tree/") || body.contains("github.com"));
     assert!(body.contains("AGPL-3.0-only"));
+    // What the levels mean and which frontends produced the index.
+    assert!(body.contains("id=\"confidence\""));
+    assert!(body.contains("<span class=\"lvl heuristic\">"), "{body}");
+    assert!(body.contains("<td><code>tcl</code></td>"), "{body}");
+    assert!(body.contains("evaluated in the Tcl sandbox"));
+    assert!(body.contains("<td><code>hdl-verilog</code></td>"));
 }
 
 #[tokio::test]

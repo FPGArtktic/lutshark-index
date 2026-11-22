@@ -32,7 +32,8 @@ Sidebar
    * **Index completeness** (``auditor`` and ``admin``): files per status for the
      latest version of every project, and per-file reports.
    * **About**: version, commit and the link to the source code of the
-     running build.
+     running build, what the confidence levels mean, and the frontends
+     with their versions.
 
 Footer
    Every page links to the exact source code of the running version, as the
@@ -481,7 +482,13 @@ About
 
 The *About* page shows the version and the git commit of the running build
 and links to its source code (AGPL section 13); the same data is available
-as JSON from ``/api/v1/about``.
+as JSON from ``/api/v1/about``. Below that it explains the four confidence
+levels (``/about#confidence``, linked from the legend on every identifier
+page) and lists the frontends of the build in the order they are offered
+files, each with its version and what it covers; these are the names and
+versions shown next to every reference. The user guide is not served by
+lutshark itself: the page points to ``docs/user/`` in the source code of
+the running version.
 
 .. figure:: ../_static/screenshots/about.png
    :alt: About page with version, commit and source link

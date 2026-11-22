@@ -104,13 +104,21 @@ pub(super) fn totals(refs: &[Reference]) -> String {
 
 /// The legend of the four levels, folded.
 pub(super) fn legend() -> String {
-    let mut s = String::from(
-        "<details class=\"levels\"><summary>What the confidence levels mean</summary><dl>",
-    );
+    format!(
+        "<details class=\"levels\"><summary>What the confidence levels mean</summary>{}\
+         <p class=\"muted\"><a href=\"/about#confidence\">More on confidence levels and \
+         frontends</a></p></details>",
+        levels()
+    )
+}
+
+/// The four levels with their meaning, most trusted first.
+pub(super) fn levels() -> String {
+    let mut s = String::from("<dl>");
     for c in Confidence::ALL.iter().rev() {
         let _ = write!(s, "<dt>{}</dt><dd>{}</dd>", level(*c), escape(meaning(*c)));
     }
-    s.push_str("</dl></details>");
+    s.push_str("</dl>");
     s
 }
 

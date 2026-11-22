@@ -948,13 +948,65 @@ async fn about_page(State(state): State<AppState>, headers: HeaderMap) -> Respon
          <dt>Licence</dt><dd>{license} (GNU Affero General Public License v3.0 only); \
          a commercial licence is also available</dd>\
          <dt>JSON</dt><dd><a href=\"/api/v1/about\"><code>/api/v1/about</code></a></dd>\
-         </dl></div>",
+         <dt>User guide</dt><dd><code>docs/user/</code> in the <a href=\"{link}\" rel=\"noopener\">source \
+         code of this version</a>; this server fetches nothing and links to no documentation \
+         site of its own</dd>\
+         </dl></div>\
+         <h2 class=\"section\" id=\"confidence\">Confidence levels</h2>\
+         <div class=\"card pad levels\"><p>Every reference carries exactly one level. A level is \
+         never upgraded without a semantic reason; treat <i>heuristic</i> and <i>unresolved</i> \
+         as leads to verify, not as findings.</p>{levels}</div>\
+         <h2 class=\"section\" id=\"frontends\">Frontends</h2>\
+         <div class=\"card pad\"><p class=\"muted\">In the order they are offered files: each file \
+         goes to the first that accepts it. Every symbol and reference names the frontend and \
+         version that produced it.</p>{frontends}</div>",
         version = escape(&a.version),
         commit = escape(&a.commit),
         link = escape(&a.source_link),
         license = escape(&a.license),
+        levels = refs::levels(),
+        frontends = frontend_table(&state.frontends),
     );
     Html(page("About", &c, &body)).into_response()
+}
+
+/// What each frontend of this build covers, for the About page.
+fn frontend_role(name: &str) -> &'static str {
+    match name {
+        lutshark_tcl::NAME => {
+            "SDC, QSF, QIP and _hw.tcl, evaluated in the Tcl sandbox: constraints and \
+             assignments as Quartus would see them"
+        }
+        lutshark_qsys::NAME => "Platform Designer systems (.qsys) and IP-XACT components (.ip)",
+        lutshark_lexical::NAME => {
+            "Verilog/SystemVerilog, VHDL, C/C++ and other Tcl: declarations and name matches \
+             (heuristic links only)"
+        }
+        lutshark_hdl_verilog::NAME | lutshark_hdl_vhdl::NAME => {
+            "Semantic HDL frontend, not implemented yet: reports its files as skipped; the \
+             lexical index covers them"
+        }
+        _ => "",
+    }
+}
+
+fn frontend_table(frontends: &[std::sync::Arc<dyn lutshark_model::Frontend>]) -> String {
+    let mut s = String::from(
+        "<table class=\"grid\"><thead><tr><th>Frontend</th><th>Version</th><th>Covers</th></tr>\
+         </thead><tbody>",
+    );
+    for fe in frontends {
+        let info = fe.info();
+        let _ = write!(
+            s,
+            "<tr><td><code>{}</code></td><td><code>{}</code></td><td>{}</td></tr>",
+            escape(&info.name),
+            escape(&info.version),
+            escape(frontend_role(&info.name))
+        );
+    }
+    s.push_str("</tbody></table>");
+    s
 }
 
 fn login_form(state: &AppState, headers: &HeaderMap, error: Option<&str>) -> String {
