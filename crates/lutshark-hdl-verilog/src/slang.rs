@@ -59,6 +59,8 @@ pub(crate) struct Group {
     pub(crate) include_dirs: Vec<String>,
     /// Macros (`-D`).
     pub(crate) defines: Vec<lutshark_model::Define>,
+    /// Which build this is, for references that differ between builds.
+    pub(crate) label: String,
 }
 
 /// Runs started by this process: part of the temporary directory name, so

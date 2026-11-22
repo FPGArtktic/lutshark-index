@@ -56,6 +56,7 @@ pub(crate) fn by_project(
             units: Some(mine),
             include_dirs: p.include_dirs.iter().map(ToString::to_string).collect(),
             defines: p.defines.clone(),
+            label: p.origin.to_string(),
         });
     }
     let rest = units.difference(&covered).cloned().collect();
@@ -70,12 +71,12 @@ fn dir_parts(path: &str) -> Vec<&str> {
 
 /// Splits `units` by the roots where the copies of duplicated modules
 /// diverge. `copies` maps a duplicated module to the files defining it.
-/// Returns the unit sets to compile; one set (all units) if no root is
-/// found.
+/// Returns the root and unit set of each compilation; one set (all units,
+/// no root) if no root is found.
 pub(crate) fn split_by_duplicates(
     units: &BTreeSet<String>,
     copies: &BTreeMap<String, BTreeSet<String>>,
-) -> Vec<BTreeSet<String>> {
+) -> Vec<(Option<String>, BTreeSet<String>)> {
     let mut roots: BTreeSet<String> = BTreeSet::new();
     for files in copies.values().filter(|f| f.len() > 1) {
         let dirs: Vec<Vec<&str>> = files.iter().map(|f| dir_parts(f)).collect();
@@ -102,7 +103,7 @@ pub(crate) fn split_by_duplicates(
         .cloned()
         .collect();
     if outer.is_empty() {
-        return vec![units.clone()];
+        return vec![(None, units.clone())];
     }
     let under = |u: &str, r: &str| u.starts_with(&format!("{r}/"));
     let shared: BTreeSet<String> = units
@@ -113,12 +114,13 @@ pub(crate) fn split_by_duplicates(
     outer
         .iter()
         .map(|r| {
-            units
+            let set = units
                 .iter()
                 .filter(|u| under(u, r))
                 .cloned()
                 .chain(shared.iter().cloned())
-                .collect()
+                .collect();
+            (Some(r.clone()), set)
         })
         .collect()
 }
@@ -147,7 +149,10 @@ mod tests {
                 "example/C10LP/fpga/rtl/fpga_core.v",
             ]),
         )]);
-        let groups = split_by_duplicates(&units, &copies);
+        let groups: Vec<BTreeSet<String>> = split_by_duplicates(&units, &copies)
+            .into_iter()
+            .map(|(_, set)| set)
+            .collect();
         assert_eq!(
             groups,
             [
@@ -165,7 +170,7 @@ mod tests {
     fn copies_in_one_directory_cannot_be_split() {
         let units = set(&["rtl/a.v", "rtl/b.v"]);
         let copies = BTreeMap::from([("m".to_owned(), set(&["rtl/a.v", "rtl/b.v"]))]);
-        assert_eq!(split_by_duplicates(&units, &copies), [units]);
+        assert_eq!(split_by_duplicates(&units, &copies), [(None, units)]);
     }
 
     #[test]

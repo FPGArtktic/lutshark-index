@@ -28,6 +28,7 @@ mod error;
 mod frontend;
 mod language;
 mod location;
+mod merge;
 mod project;
 mod provenance;
 mod reference;
@@ -42,6 +43,7 @@ pub use frontend::{
 };
 pub use language::Language;
 pub use location::{Location, Position, RepoPath};
+pub use merge::MergedReferences;
 pub use project::{Define, Project, ProjectOrigin, ProjectSource};
 pub use provenance::{CommitId, Provenance};
 pub use reference::{Reference, ReferenceKind, ReferenceTarget};

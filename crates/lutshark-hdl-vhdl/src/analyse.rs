@@ -58,8 +58,13 @@ struct File {
     lines: Vec<String>,
 }
 
+/// The files of one analysis, with their libraries.
+type Members<'a> = Vec<(&'a lutshark_model::SourceFile, Option<String>)>;
+
 /// What one analysed group of files produced.
 struct GroupFacts {
+    /// Which build this is, for references that differ between builds.
+    build: String,
     out: FrontendOutput,
     /// Analysis errors per repository path: position and message.
     errors: Vec<(RepoPath, Pos, String)>,
@@ -126,7 +131,7 @@ pub(crate) fn run(
 
     // One analysis per Quartus project, with its libraries (ADR-0014);
     // the files no project lists together, in library work.
-    let mut groups: Vec<Vec<(&lutshark_model::SourceFile, Option<String>)>> = Vec::new();
+    let mut groups: Vec<(String, Members<'_>)> = Vec::new();
     let mut covered = std::collections::BTreeSet::new();
     for p in &input.projects {
         let mine: Vec<_> = p
@@ -139,7 +144,7 @@ pub(crate) fn run(
             .collect();
         if !mine.is_empty() {
             covered.extend(mine.iter().map(|(f, _)| f.path.clone()));
-            groups.push(mine);
+            groups.push((p.origin.to_string(), mine));
         }
     }
     let rest: Vec<&lutshark_model::SourceFile> = vhdl
@@ -149,8 +154,10 @@ pub(crate) fn run(
         .collect();
 
     let mut facts = Vec::new();
-    for g in &groups {
-        facts.push(analyse_on_disk(libraries, g, info, input, &prov)?);
+    for (build, g) in &groups {
+        let mut f = analyse_on_disk(libraries, g, info, input, &prov)?;
+        f.build.clone_from(build);
+        facts.push(f);
     }
     if !rest.is_empty() {
         // The repository says which library a file belongs to through its
@@ -190,11 +197,15 @@ pub(crate) fn run(
                 .filter(|(f, _)| plan.members.contains(f.path.as_str()))
                 .cloned()
                 .collect();
-            let g = if in_memory {
+            let mut g = if in_memory {
                 let files: Vec<_> = members.iter().map(|(f, _)| *f).collect();
                 analyse_in_memory(libraries, &files, info, input, &prov)?
             } else {
                 analyse_on_disk(libraries, &members, info, input, &prov)?
+            };
+            g.build = match &plan.root {
+                Some(root) => format!("the files under {root}/ outside every build"),
+                None => "the files outside every build".to_owned(),
             };
             facts.push(if whole { g } else { owned_only(g, &plan.owned) });
         }
@@ -248,11 +259,12 @@ fn primary_units(file: &DesignFile) -> Vec<String> {
         .collect()
 }
 
-/// Merges the groups' results into `out`: symbols and references once,
-/// a file's errors from every group it was analysed in.
+/// Merges the groups' results into `out`: symbols and references once
+/// (a reference whose target differs between groups names its build), a
+/// file's errors from every group it was analysed in.
 fn merge(out: &mut FrontendOutput, facts: Vec<GroupFacts>, vhdl: &[&lutshark_model::SourceFile]) {
     let mut ids = std::collections::BTreeSet::new();
-    let mut seen = std::collections::BTreeSet::new();
+    let mut refs = lutshark_model::MergedReferences::new();
     let mut errors: std::collections::BTreeMap<
         RepoPath,
         std::collections::BTreeSet<(Pos, String)>,
@@ -264,21 +276,13 @@ fn merge(out: &mut FrontendOutput, facts: Vec<GroupFacts>, vhdl: &[&lutshark_mod
             }
         }
         for r in g.out.references {
-            let k = (
-                r.location.path.to_string(),
-                r.location.start.line(),
-                r.location.start.column(),
-                format!("{:?}", r.target),
-                format!("{:?}", r.kind),
-            );
-            if seen.insert(k) {
-                out.references.push(r);
-            }
+            refs.add(r, &g.build);
         }
         for (path, pos, msg) in g.errors {
             errors.entry(path).or_default().insert((pos, msg));
         }
     }
+    out.references.extend(refs.finish());
     for f in vhdl {
         let status = match errors
             .get(&f.path)
@@ -493,7 +497,11 @@ fn analyse(
             list.into_iter().map(move |(p, m)| (path.clone(), p, m))
         })
         .collect();
-    Ok(GroupFacts { out, errors })
+    Ok(GroupFacts {
+        build: String::new(),
+        out,
+        errors,
+    })
 }
 
 /// Uses of a primary unit declared more than once in its library are not

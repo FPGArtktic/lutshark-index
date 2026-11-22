@@ -26,6 +26,9 @@ use std::collections::{BTreeMap, BTreeSet};
 /// are kept.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Plan {
+    /// The root whose files this analysis owns; `None` for the files under
+    /// no root (or all files, when nothing is split).
+    pub(crate) root: Option<String>,
     /// Files analysed.
     pub(crate) members: BTreeSet<String>,
     /// Files whose symbols, references and errors are kept.
@@ -78,6 +81,7 @@ pub(crate) fn plans(files: &BTreeMap<String, (String, Vec<String>)>) -> Vec<Plan
         .collect();
     if roots.is_empty() {
         return vec![Plan {
+            root: None,
             members: all.clone(),
             owned: all,
         }];
@@ -94,7 +98,11 @@ pub(crate) fn plans(files: &BTreeMap<String, (String, Vec<String>)>) -> Vec<Plan
                 }
             }
         }
-        out.push(Plan { members, owned });
+        out.push(Plan {
+            root: Some((*root).clone()),
+            members,
+            owned,
+        });
     }
     let rest: BTreeSet<String> = all
         .iter()
@@ -103,6 +111,7 @@ pub(crate) fn plans(files: &BTreeMap<String, (String, Vec<String>)>) -> Vec<Plan
         .collect();
     if !rest.is_empty() {
         out.push(Plan {
+            root: None,
             members: all,
             owned: rest,
         });

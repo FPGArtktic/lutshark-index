@@ -169,7 +169,7 @@ fn duplicates(
 #[derive(Default)]
 struct Merged {
     ids: std::collections::BTreeSet<lutshark_model::SymbolId>,
-    refs: std::collections::BTreeSet<(String, u32, u32, String, String)>,
+    refs: lutshark_model::MergedReferences,
     errors: std::collections::BTreeMap<String, std::collections::BTreeSet<(u32, String)>>,
     binary: std::collections::BTreeSet<String>,
 }
@@ -181,6 +181,7 @@ impl Merged {
     fn absorb(
         &mut self,
         run: slang::Run,
+        build: &str,
         files: &std::collections::BTreeMap<String, (RepoPath, Language)>,
         prov: &lutshark_model::Provenance,
         out: &mut FrontendOutput,
@@ -194,16 +195,7 @@ impl Merged {
             }
         }
         for r in facts.references {
-            let key = (
-                r.location.path.to_string(),
-                r.location.start.line(),
-                r.location.start.column(),
-                format!("{:?}", r.target),
-                format!("{:?}", r.kind),
-            );
-            if self.refs.insert(key) {
-                out.references.push(r);
-            }
+            self.refs.add(r, build);
         }
         for d in run.diagnostics.iter().filter(|d| d.error) {
             self.errors
@@ -258,23 +250,39 @@ fn index_with_slang(
         let split = groups::split_by_duplicates(&rest, &copies);
         if split.len() > 1 {
             drop(first);
-            for units in split {
+            for (root, units) in split {
                 let g = slang::Group {
                     units: Some(units),
                     ..slang::Group::default()
                 };
+                let label = root.map_or_else(
+                    || "the files outside every build".to_owned(),
+                    |r| format!("the files under {r}/ outside every build"),
+                );
                 let run = slang::run(exe, input, &g)?;
-                merged.absorb(run, &files, &prov, &mut out)?;
+                merged.absorb(run, &label, &files, &prov, &mut out)?;
             }
         } else {
-            merged.absorb(first, &files, &prov, &mut out)?;
+            merged.absorb(
+                first,
+                "the files outside every build",
+                &files,
+                &prov,
+                &mut out,
+            )?;
         }
     }
     for g in &project_groups {
         let run = slang::run(exe, input, g)?;
-        merged.absorb(run, &files, &prov, &mut out)?;
+        merged.absorb(run, &g.label, &files, &prov, &mut out)?;
     }
-    let Merged { errors, binary, .. } = merged;
+    let Merged {
+        errors,
+        binary,
+        refs,
+        ..
+    } = merged;
+    out.references.extend(refs.finish());
     coverage(input, &files, &errors, &binary, &mut out);
     let at = |l: &lutshark_model::Location| (l.path.to_string(), l.start.line(), l.start.column());
     out.symbols

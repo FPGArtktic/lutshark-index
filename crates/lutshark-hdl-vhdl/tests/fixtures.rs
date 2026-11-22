@@ -389,3 +389,62 @@ fn copies_nothing_separates_leave_their_uses_unresolved() {
         "{r:?}"
     );
 }
+
+#[test]
+fn a_link_that_differs_between_builds_names_its_build() {
+    use lutshark_model::{Project, ProjectOrigin, ProjectSource};
+    let mem = b"entity imem is port (a : in bit); end;\narchitecture r of imem is begin end;\n";
+    let top = b"entity top is port (x : in bit); end;\narchitecture a of top is\nbegin\n  \
+                u : entity work.imem port map (a => x);\nend;\n";
+    let mut with = input(&[
+        ("core/top.vhd", top.to_vec()),
+        ("a/imem.vhd", mem.to_vec()),
+        ("b/imem.vhd", mem.to_vec()),
+    ]);
+    let project = |qsf: &str, imem: &str| Project {
+        origin: ProjectOrigin::Qsf {
+            file: RepoPath::new(qsf).unwrap(),
+        },
+        top: None,
+        sources: [imem, "core/top.vhd"]
+            .iter()
+            .map(|p| ProjectSource {
+                path: RepoPath::new(*p).unwrap(),
+                library: None,
+            })
+            .collect(),
+        include_dirs: Vec::new(),
+        defines: Vec::new(),
+    };
+    with.projects = vec![
+        project("a/a.qsf", "a/imem.vhd"),
+        project("b/b.qsf", "b/imem.vhd"),
+    ];
+    let out = VhdlFrontend::new().index(&with).unwrap();
+    assert_eq!(out.validate(&with), vec![]);
+    let at_top: Vec<&Reference> = out
+        .references
+        .iter()
+        .filter(|r| {
+            r.location.path.as_str() == "core/top.vhd" && r.kind == ReferenceKind::Instantiation
+        })
+        .collect();
+    assert_eq!(at_top.len(), 2, "{at_top:#?}");
+    for (r, qsf, mem) in [
+        (at_top[0], "a/a.qsf", "a/imem.vhd"),
+        (at_top[1], "b/b.qsf", "b/imem.vhd"),
+    ] {
+        assert_eq!(r.confidence, Confidence::Resolved);
+        assert!(
+            matches!(&r.target, ReferenceTarget::Symbol { id } if id.as_str().contains(mem)),
+            "{r:?}"
+        );
+        assert!(
+            r.detail
+                .as_deref()
+                .unwrap_or("")
+                .ends_with(&format!("in Quartus project {qsf}")),
+            "{r:?}"
+        );
+    }
+}

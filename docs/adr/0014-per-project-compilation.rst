@@ -83,8 +83,11 @@ Merging
    several compilations is one symbol; references are deduplicated by
    position, target and kind. A shared file may therefore carry
    references to different definitions from different projects, each
-   true for its project. A file's errors are collected from every
-   compilation it took part in.
+   true for its project; where one position has references to different
+   targets, the detail of each names the builds it was found in (``in
+   Quartus project syn/a.qsf``, ``in declared build ...``), so that two
+   resolved links on one line are not read as a contradiction. A file's
+   errors are collected from every compilation it took part in.
 
 Consequences
 ------------
