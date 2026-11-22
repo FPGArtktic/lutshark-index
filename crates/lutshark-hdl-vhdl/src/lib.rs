@@ -3,7 +3,8 @@
 
 //! VHDL frontend on `vhdl_lang` (`rust_hdl`), ADR-0013.
 //!
-//! All VHDL files of a commit are analysed together, with the standard
+//! The VHDL files of a commit are analysed per Quartus project and the
+//! rest together (ADR-0014, modules `analyse` and `split`), with the standard
 //! libraries `std` and `ieee` (IEEE 1076-2008) that ship with lutshark in a
 //! read-only directory. Names are resolved by VHDL scoping and visibility
 //! rules, so references to declarations in the repository are `resolved`;
@@ -16,9 +17,10 @@
 //!
 //! Invariants:
 //!
-//! * Repository content is handed to `vhdl_lang` from memory only. The
-//!   only files read from disk are the standard libraries in the library
-//!   directory, which belong to lutshark, not to the repository.
+//! * Repository content reaches `vhdl_lang` from memory or, where files
+//!   must be mapped into named libraries, from a private (0700) temporary
+//!   directory this run writes and removes; nothing is read from the
+//!   repository's checkout. Run it in the isolated helper (ADR-0013).
 //! * Without the library directory the frontend accepts no file, so VHDL
 //!   stays with the lexical index instead of being reported as failed.
 //! * A panic inside `vhdl_lang` (repositories are hostile input) is caught
@@ -28,6 +30,7 @@
 
 mod analyse;
 mod roles;
+mod split;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};

@@ -5,9 +5,13 @@
 //! the standard libraries, converted into symbols, references and
 //! coverage.
 //!
-//! * Every repository file goes into library `work`; designs that map
-//!   files into other libraries get unresolved references for those
-//!   library names (reported, not guessed).
+//! * Each Quartus project is analysed with its files in their libraries;
+//!   the files no project lists are analysed together, in the libraries
+//!   the projects agree on or in `work` (ADR-0014). Library names nothing
+//!   maps get unresolved references (reported, not guessed).
+//! * Copies of one primary unit in different board directories are
+//!   analysed apart ([`crate::split`]); uses of a unit still declared more
+//!   than once in its library are unresolved.
 //! * A declaration in a repository file becomes a symbol; a use of it a
 //!   `resolved` reference. Uses of declarations in the standard libraries
 //!   (`std_logic`, `rising_edge`) are not listed: they are not part of the
@@ -26,13 +30,14 @@ use lutshark_model::{
     Language, Location, Position, Provenance, Reference, ReferenceKind, ReferenceTarget, RepoPath,
     Symbol, SymbolId, SymbolKind,
 };
-use vhdl_lang::ast::{InterfaceType, ObjectClass};
+use vhdl_lang::ast::{AnyDesignUnit, AnyPrimaryUnit, DesignFile, InterfaceType, ObjectClass};
 use vhdl_lang::{
     AnyEntKind, Concurrent, Config, Design, EntRef, EntityId, NullDiagnostics, NullMessages,
     Overloaded, Project, Severity, SeverityMap, Source, SrcPos, VHDLParser, VHDLStandard,
 };
 
 use crate::roles::{self, Pos, Roles, key};
+use crate::split;
 
 /// Library mapping of the shipped standard libraries.
 const LIBRARIES: &str =
@@ -47,6 +52,8 @@ const ROOT: &str = "/lutshark-repo/";
 
 struct File {
     path: RepoPath,
+    /// Library the file is analysed in (lowercase).
+    library: String,
     source: Source,
     lines: Vec<String>,
 }
@@ -151,25 +158,94 @@ pub(crate) fn run(
         // toolchains) use those libraries too, so the files the projects
         // place in a library are analysed with them, in that library.
         let known = libraries_of(&input.projects);
-        if known.is_empty() {
-            facts.push(analyse_in_memory(libraries, &rest, info, input, &prov)?);
-        } else {
-            let mut group: Vec<(&lutshark_model::SourceFile, Option<String>)> = rest
-                .iter()
-                .map(|f| (*f, known.get(&f.path).cloned()))
-                .collect();
-            for f in &vhdl {
-                if let Some(lib) = known.get(&f.path)
-                    && !group.iter().any(|(g, _)| g.path == f.path)
-                {
-                    group.push((*f, Some(lib.clone())));
-                }
+        let mut group: Vec<(&lutshark_model::SourceFile, Option<String>)> = rest
+            .iter()
+            .map(|f| (*f, known.get(&f.path).cloned()))
+            .collect();
+        for f in &vhdl {
+            if let Some(lib) = known.get(&f.path)
+                && !group.iter().any(|(g, _)| g.path == f.path)
+            {
+                group.push((*f, Some(lib.clone())));
             }
-            facts.push(analyse_on_disk(libraries, &group, info, input, &prov)?);
+        }
+        // Copies of one unit in board directories are analysed apart.
+        let in_memory = known.is_empty();
+        let units = group
+            .iter()
+            .map(|(f, lib)| {
+                let lib = if in_memory {
+                    "work".to_owned()
+                } else {
+                    library_name(lib.as_deref())
+                };
+                (f.path.to_string(), (lib, primary_units_of(f)))
+            })
+            .collect();
+        let plans = split::plans(&units);
+        let whole = plans.len() == 1;
+        for plan in plans {
+            let members: Vec<_> = group
+                .iter()
+                .filter(|(f, _)| plan.members.contains(f.path.as_str()))
+                .cloned()
+                .collect();
+            let g = if in_memory {
+                let files: Vec<_> = members.iter().map(|(f, _)| *f).collect();
+                analyse_in_memory(libraries, &files, info, input, &prov)?
+            } else {
+                analyse_on_disk(libraries, &members, info, input, &prov)?
+            };
+            facts.push(if whole { g } else { owned_only(g, &plan.owned) });
         }
     }
     merge(&mut out, facts, &vhdl);
     Ok(out)
+}
+
+/// The results of a split analysis for the files it owns.
+fn owned_only(mut g: GroupFacts, owned: &std::collections::BTreeSet<String>) -> GroupFacts {
+    let mine = |p: &RepoPath| owned.contains(p.as_str());
+    g.out.symbols.retain(|s| mine(&s.location.path));
+    g.out.references.retain(|r| mine(&r.location.path));
+    g.errors.retain(|(p, _, _)| mine(p));
+    g
+}
+
+/// The library a file is analysed in on disk: its `-library`, or
+/// [`DEFAULT_LIBRARY`] for none or `work`.
+fn library_name(library: Option<&str>) -> String {
+    library
+        .filter(|l| !l.eq_ignore_ascii_case("work"))
+        .unwrap_or(DEFAULT_LIBRARY)
+        .to_ascii_lowercase()
+}
+
+/// Lowercase names of the primary units (entities, packages,
+/// configurations, contexts) a file declares.
+fn primary_units_of(f: &lutshark_model::SourceFile) -> Vec<String> {
+    let text = String::from_utf8_lossy(&f.content);
+    let source = Source::inline(Path::new(&format!("{ROOT}{}", f.path)), &text);
+    let parsed =
+        VHDLParser::new(VHDLStandard::default()).parse_design_source(&source, &mut NullDiagnostics);
+    primary_units(&parsed)
+}
+
+fn primary_units(file: &DesignFile) -> Vec<String> {
+    file.design_units
+        .iter()
+        .filter_map(|(_, unit)| match unit {
+            AnyDesignUnit::Primary(p) => Some(match p {
+                AnyPrimaryUnit::Entity(u) => &u.ident.tree.item,
+                AnyPrimaryUnit::Configuration(u) => &u.ident.tree.item,
+                AnyPrimaryUnit::Package(u) => &u.ident.tree.item,
+                AnyPrimaryUnit::PackageInstance(u) => &u.ident.tree.item,
+                AnyPrimaryUnit::Context(u) => &u.ident.tree.item,
+            }),
+            AnyDesignUnit::Secondary(_) => None,
+        })
+        .map(|s| s.name_utf8().to_ascii_lowercase())
+        .collect()
 }
 
 /// Merges the groups' results into `out`: symbols and references once,
@@ -271,6 +347,7 @@ fn analyse_in_memory(
         project.update_source(&source);
         loaded.push(File {
             path: f.path.clone(),
+            library: "work".to_owned(),
             source,
             lines: text.lines().map(str::to_owned).collect(),
         });
@@ -303,17 +380,14 @@ fn analyse_on_disk(
         // vhdl_lang refuses a library named "work" (it is only the alias
         // of a unit's own library); files without -library go into a
         // library of their own, where "work" still means that library.
-        let lib = library
-            .as_deref()
-            .filter(|l| !l.eq_ignore_ascii_case("work"))
-            .unwrap_or(DEFAULT_LIBRARY)
-            .to_ascii_lowercase();
+        let lib = library_name(library.as_deref());
         by_library
-            .entry(lib)
+            .entry(lib.clone())
             .or_default()
             .push(target.to_string_lossy().into_owned());
         texts.push((
             f.path.clone(),
+            lib,
             target,
             String::from_utf8_lossy(&f.content).into_owned(),
         ));
@@ -331,12 +405,13 @@ fn analyse_on_disk(
     let config = Config::from_str(&toml, Path::new("/")).map_err(FrontendError::Backend)?;
     let project = Project::from_config(config, &mut NullMessages);
     let mut loaded = Vec::new();
-    for (path, target, text) in texts {
+    for (path, library, target, text) in texts {
         let Some(source) = project.get_source(&target) else {
             continue;
         };
         loaded.push(File {
             path,
+            library,
             source,
             lines: text.lines().map(str::to_owned).collect(),
         });
@@ -378,10 +453,18 @@ fn analyse(
     }
 
     let parser = VHDLParser::new(VHDLStandard::default());
-    let roles: Vec<Roles> = files
+    let parsed: Vec<DesignFile> = files
         .iter()
-        .map(|f| roles::collect(&parser.parse_design_source(&f.source, &mut NullDiagnostics)))
+        .map(|f| parser.parse_design_source(&f.source, &mut NullDiagnostics))
         .collect();
+    let roles: Vec<Roles> = parsed.iter().map(roles::collect).collect();
+    let mut declared: HashMap<(String, String), usize> = HashMap::new();
+    for (f, p) in files.iter().zip(&parsed) {
+        for u in primary_units(p) {
+            *declared.entry((f.library.clone(), u)).or_default() += 1;
+        }
+    }
+    drop(parsed);
     let found: Vec<Vec<(SrcPos, EntRef<'_>)>> = files
         .iter()
         .map(|f| project.find_all_entity_references(&f.source))
@@ -401,6 +484,7 @@ fn analyse(
         ctx.references(fi, &mut out)?;
     }
     unresolved(&project, files, &errors, &file_of, prov, &mut out)?;
+    unbind_duplicates(files, &declared, &mut out);
     let errors = errors
         .into_iter()
         .enumerate()
@@ -410,6 +494,52 @@ fn analyse(
         })
         .collect();
     Ok(GroupFacts { out, errors })
+}
+
+/// Uses of a primary unit declared more than once in its library are not
+/// bound: the analyser keeps one of the declarations, which says nothing
+/// about the one a design really uses (ADR-0014; ADR-0003 has the same
+/// rule for Verilog modules).
+fn unbind_duplicates(
+    files: &[File],
+    declared: &HashMap<(String, String), usize>,
+    out: &mut FrontendOutput,
+) {
+    let library: HashMap<&RepoPath, &str> = files
+        .iter()
+        .map(|f| (&f.path, f.library.as_str()))
+        .collect();
+    let mut twice: HashMap<SymbolId, (String, String, usize)> = HashMap::new();
+    for s in &out.symbols {
+        if s.parent.is_some() || !matches!(s.kind, SymbolKind::Entity | SymbolKind::Package) {
+            continue;
+        }
+        let Some(lib) = library.get(&s.location.path) else {
+            continue;
+        };
+        let key = ((*lib).to_owned(), s.name.to_ascii_lowercase());
+        if let Some(&n) = declared.get(&key).filter(|n| **n > 1) {
+            let shown = if *lib == DEFAULT_LIBRARY { "work" } else { lib };
+            twice.insert(s.id.clone(), (s.name.clone(), shown.to_owned(), n));
+        }
+    }
+    if twice.is_empty() {
+        return;
+    }
+    for r in &mut out.references {
+        let ReferenceTarget::Symbol { id } = &r.target else {
+            continue;
+        };
+        let Some((name, lib, n)) = twice.get(id) else {
+            continue;
+        };
+        r.detail = Some(format!(
+            "{n} primary units named {name} in library {lib}, which one is used is not \
+             determined"
+        ));
+        r.target = ReferenceTarget::Unresolved { name: name.clone() };
+        r.confidence = Confidence::Unresolved;
+    }
 }
 
 /// Whether `bytes` look like binary data rather than VHDL text: a NUL

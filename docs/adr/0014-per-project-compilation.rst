@@ -64,6 +64,20 @@ VHDL
    toolchains, which have no QSF, resolve ``library neorv32`` the way the
    repository itself declares it. Without such libraries the analysis is
    in memory, in ``work``, as before.
+
+   When that analysis has a primary unit declared in more than one file
+   of a library (an iCE40 ``neorv32_imem`` of an ``osflow`` board next to
+   the one of a ``radiant`` board), the directories where the copies'
+   paths diverge become roots, as for Verilog, but compared pairwise and
+   keeping the innermost roots, so that boards side by side under one
+   directory (``radiant/UPduino_v3/``, ``radiant/iCEBreaker/``) stay
+   apart. Each root is analysed with all files except the other copies of
+   the units it has a copy of, and only its own files' results are kept;
+   the files under no root keep the analysis with every file. Shared code
+   is thus never left out of a board's analysis. Uses of a unit that is
+   still declared more than once in its library are unresolved: the
+   analyser keeps one declaration, which says nothing about the one the
+   design uses (the rule of ADR-0003 for Verilog modules).
 Merging
    Symbols are identified by position, so the same declaration found by
    several compilations is one symbol; references are deduplicated by

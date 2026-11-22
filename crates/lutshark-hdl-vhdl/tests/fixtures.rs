@@ -313,3 +313,75 @@ fn files_outside_projects_use_the_libraries_the_projects_name() {
         assert_eq!(e.status, CoverageStatus::Indexed, "{e:?}");
     }
 }
+
+fn instance_target<'a>(out: &'a FrontendOutput, path: &str) -> &'a Reference {
+    out.references
+        .iter()
+        .find(|r| r.location.path.as_str() == path && r.kind == ReferenceKind::Instantiation)
+        .unwrap_or_else(|| panic!("no instantiation in {path}: {:#?}", out.references))
+}
+
+#[test]
+fn board_copies_of_a_unit_bind_to_the_copy_of_their_board() {
+    // As in neorv32-setups: two boards of toolchains without a QSF each
+    // carry their own memory entity next to their top.
+    let mem = |w: u8| {
+        format!("entity imem is port (a : in bit); end;\narchitecture r{w} of imem is begin end;\n")
+            .into_bytes()
+    };
+    let top = |name: &str| {
+        format!(
+            "entity {name} is port (x : in bit); end;\narchitecture a of {name} is\nbegin\n  \
+             u : entity work.imem port map (a => x);\nend;\n"
+        )
+        .into_bytes()
+    };
+    let with = input(&[
+        ("osflow/ice40/imem.vhd", mem(1)),
+        ("osflow/ice40/top.vhd", top("ice40_top")),
+        ("radiant/up5k/imem.vhd", mem(2)),
+        ("radiant/up5k/top.vhd", top("up5k_top")),
+    ]);
+    let out = VhdlFrontend::new().index(&with).unwrap();
+    assert_eq!(out.validate(&with), vec![]);
+    for (top, mem) in [
+        ("osflow/ice40/top.vhd", "osflow/ice40/imem.vhd"),
+        ("radiant/up5k/top.vhd", "radiant/up5k/imem.vhd"),
+    ] {
+        let r = instance_target(&out, top);
+        assert_eq!(r.confidence, Confidence::Resolved, "{r:?}");
+        let ReferenceTarget::Symbol { id } = &r.target else {
+            panic!("{r:?}");
+        };
+        assert!(id.as_str().contains(mem), "{top} binds to {id:?}");
+    }
+    for e in &out.coverage.entries {
+        assert_eq!(e.status, CoverageStatus::Indexed, "{e:?}");
+    }
+}
+
+#[test]
+fn copies_nothing_separates_leave_their_uses_unresolved() {
+    let mem = b"entity imem is port (a : in bit); end;\narchitecture r of imem is begin end;\n";
+    let with = input(&[
+        ("rtl/imem_a.vhd", mem.to_vec()),
+        ("rtl/imem_b.vhd", mem.to_vec()),
+        (
+            "rtl/top.vhd",
+            b"entity top is port (x : in bit); end;\narchitecture a of top is\nbegin\n  \
+              u : entity work.imem port map (a => x);\nend;\n"
+                .to_vec(),
+        ),
+    ]);
+    let out = VhdlFrontend::new().index(&with).unwrap();
+    assert_eq!(out.validate(&with), vec![]);
+    let r = instance_target(&out, "rtl/top.vhd");
+    assert_eq!(r.confidence, Confidence::Unresolved, "{r:?}");
+    assert!(
+        r.detail
+            .as_deref()
+            .unwrap_or("")
+            .contains("2 primary units named imem"),
+        "{r:?}"
+    );
+}
