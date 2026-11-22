@@ -475,7 +475,7 @@ fn analyse(
         .collect();
 
     let ids = symbols(files, &found, prov, &mut out)?;
-    let entities = entities_by_name(&out.symbols);
+    let entities = entities_by_name(&out.symbols, files);
     let ctx = Ctx {
         files,
         roles: &roles,
@@ -527,8 +527,10 @@ fn unbind_duplicates(
         };
         let key = ((*lib).to_owned(), s.name.to_ascii_lowercase());
         if let Some(&n) = declared.get(&key).filter(|n| **n > 1) {
-            let shown = if *lib == DEFAULT_LIBRARY { "work" } else { lib };
-            twice.insert(s.id.clone(), (s.name.clone(), shown.to_owned(), n));
+            twice.insert(
+                s.id.clone(),
+                (s.name.clone(), shown_library(lib).to_owned(), n),
+            );
         }
     }
     if twice.is_empty() {
@@ -696,15 +698,29 @@ fn symbols(
     Ok(ids)
 }
 
-/// Entities by lowercase name, for default binding of components.
-fn entities_by_name(symbols: &[Symbol]) -> HashMap<String, Vec<SymbolId>> {
-    let mut map: HashMap<String, Vec<SymbolId>> = HashMap::new();
+/// Entities by lowercase name, with the library of their file, for the
+/// default binding of components.
+fn entities_by_name(
+    symbols: &[Symbol],
+    files: &[File],
+) -> HashMap<String, Vec<(SymbolId, String)>> {
+    let library: HashMap<&RepoPath, &str> = files
+        .iter()
+        .map(|f| (&f.path, f.library.as_str()))
+        .collect();
+    let mut map: HashMap<String, Vec<(SymbolId, String)>> = HashMap::new();
     for s in symbols.iter().filter(|s| s.kind == SymbolKind::Entity) {
+        let lib = library.get(&s.location.path).copied().unwrap_or_default();
         map.entry(s.name.to_ascii_lowercase())
             .or_default()
-            .push(s.id.clone());
+            .push((s.id.clone(), lib.to_owned()));
     }
     map
+}
+
+/// A library name as the user knows it.
+fn shown_library(lib: &str) -> &str {
+    if lib == DEFAULT_LIBRARY { "work" } else { lib }
 }
 
 struct Ctx<'a, 'p> {
@@ -712,7 +728,7 @@ struct Ctx<'a, 'p> {
     roles: &'a [Roles],
     found: &'a [Vec<(SrcPos, EntRef<'p>)>],
     ids: &'a HashMap<EntityId, SymbolId>,
-    entities: &'a HashMap<String, Vec<SymbolId>>,
+    entities: &'a HashMap<String, Vec<(SymbolId, String)>>,
     prov: &'a Provenance,
 }
 
@@ -809,8 +825,9 @@ impl Ctx<'_, '_> {
         (ReferenceKind::Read, None)
     }
 
-    /// A component instance: linked to the entity of the same name in
-    /// `work` (default binding), else unresolved by name.
+    /// A component instance: linked to the entity of the same name in the
+    /// instantiating unit's own library (VHDL default binding), else
+    /// unresolved by name.
     fn component(
         &self,
         file: &File,
@@ -818,28 +835,43 @@ impl Ctx<'_, '_> {
         comp: EntRef<'_>,
     ) -> Result<Reference, FrontendError> {
         let name = comp.designator().to_string();
-        let (target, confidence, detail) = match self
+        let all = self
             .entities
             .get(&name.to_ascii_lowercase())
-            .map(Vec::as_slice)
-        {
-            Some([one]) => (
-                ReferenceTarget::Symbol { id: one.clone() },
+            .map_or(&[][..], Vec::as_slice);
+        let mine: Vec<&SymbolId> = all
+            .iter()
+            .filter(|(_, lib)| *lib == file.library)
+            .map(|(id, _)| id)
+            .collect();
+        let lib = shown_library(&file.library);
+        let (target, confidence, detail) = match (mine.as_slice(), all.len()) {
+            ([one], _) => (
+                ReferenceTarget::Symbol { id: (*one).clone() },
                 Confidence::Resolved,
                 format!("component {name}, bound by default to the entity of that name"),
             ),
-            Some(many) => (
-                ReferenceTarget::Unresolved { name: name.clone() },
-                Confidence::Unresolved,
-                format!(
-                    "component {name}: {} entities of that name, binding not determined",
-                    many.len()
-                ),
-            ),
-            None => (
+            ([], 0) => (
                 ReferenceTarget::Unresolved { name: name.clone() },
                 Confidence::Unresolved,
                 format!("component {name}: no VHDL entity of that name"),
+            ),
+            ([], n) => (
+                ReferenceTarget::Unresolved { name: name.clone() },
+                Confidence::Unresolved,
+                format!(
+                    "component {name}: no entity of that name in library {lib}, where the \
+                     default binding looks; {n} in other libraries"
+                ),
+            ),
+            (many, _) => (
+                ReferenceTarget::Unresolved { name: name.clone() },
+                Confidence::Unresolved,
+                format!(
+                    "component {name}: {} entities of that name in library {lib}, binding \
+                     not determined",
+                    many.len()
+                ),
             ),
         };
         Ok(Reference {

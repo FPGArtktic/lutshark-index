@@ -448,3 +448,51 @@ fn a_link_that_differs_between_builds_names_its_build() {
         );
     }
 }
+
+#[test]
+fn components_bind_in_the_library_of_their_unit() {
+    use lutshark_model::{Project, ProjectOrigin, ProjectSource};
+    // neorv32_top (library neorv32) instantiates component imem; another
+    // board has its own imem in work. Default binding looks in neorv32.
+    let mem = b"entity imem is port (a : in bit); end;\narchitecture r of imem is begin end;\n";
+    let top = b"entity top is port (x : in bit); end;\narchitecture a of top is\n  \
+                component imem is port (a : in bit); end component;\nbegin\n  \
+                u : imem port map (a => x);\nend;\n";
+    let mut with = input(&[
+        ("core/top.vhd", top.to_vec()),
+        ("core/imem.vhd", mem.to_vec()),
+        ("board/imem.vhd", mem.to_vec()),
+    ]);
+    with.projects = vec![Project {
+        origin: ProjectOrigin::Qsf {
+            file: RepoPath::new("syn/a.qsf").unwrap(),
+        },
+        top: None,
+        sources: ["core/imem.vhd", "core/top.vhd"]
+            .iter()
+            .map(|p| ProjectSource {
+                path: RepoPath::new(*p).unwrap(),
+                library: Some("neorv32".to_owned()),
+            })
+            .collect(),
+        include_dirs: Vec::new(),
+        defines: Vec::new(),
+    }];
+    let out = VhdlFrontend::new().index(&with).unwrap();
+    assert_eq!(out.validate(&with), vec![]);
+    let at_top: Vec<&Reference> = out
+        .references
+        .iter()
+        .filter(|r| {
+            r.location.path.as_str() == "core/top.vhd" && r.kind == ReferenceKind::Instantiation
+        })
+        .collect();
+    assert_ne!(at_top.len(), 0);
+    for r in at_top {
+        assert_eq!(r.confidence, Confidence::Resolved, "{r:?}");
+        assert!(
+            matches!(&r.target, ReferenceTarget::Symbol { id } if id.as_str().contains("core/imem.vhd")),
+            "{r:?}"
+        );
+    }
+}
