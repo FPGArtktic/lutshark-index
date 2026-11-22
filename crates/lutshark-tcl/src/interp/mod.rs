@@ -209,6 +209,15 @@ pub(crate) struct Interp<'a> {
 /// Evaluates `script` under `policy` (which the caller has validated).
 pub(crate) fn run(script: &TclScript, policy: &SandboxPolicy) -> Result<Evaluation, TclError> {
     let mut it = Interp::new(script, policy)?;
+    // Quartus evaluates a QIP with quartus(qip_path) set to the QIP's
+    // directory. Here it is that directory rooted at the repository root
+    // ("/ip/pll"), so that paths built from it are told apart from paths
+    // relative to the project file.
+    if script.dialect == crate::Dialect::Qip {
+        let dir = script.path.as_str().rsplit_once('/').map_or("", |(d, _)| d);
+        it.set_var("quartus(qip_path)", format!("/{dir}"))
+            .map_err(|_| TclError::Internal("cannot set quartus(qip_path)".to_owned()))?;
+    }
     it.run_toplevel()?;
     Ok(it.out)
 }

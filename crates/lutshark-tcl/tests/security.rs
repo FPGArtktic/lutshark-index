@@ -68,7 +68,6 @@ global g
             ("open", 2),
             ("socket", 3),
             ("source", 4),
-            ("file", 5),
             ("interp", 6),
             ("puts", 7),
             ("open", 8),
@@ -79,8 +78,22 @@ global g
             ("global", 13),
         ]
     );
+    // `file` exists only as `file join`: `file delete` is refused with a
+    // Tcl error, nothing is executed.
+    assert!(
+        e.errors
+            .iter()
+            .any(|(m, l)| m.contains("file delete is not supported") && l.start.line() == 5),
+        "{:?}",
+        e.errors
+    );
     assert!(e.records.is_empty(), "{:?}", e.records);
-    assert!(e.errors.is_empty(), "{:?}", e.errors);
+    assert_eq!(
+        e.errors.len(),
+        1,
+        "only the refused file delete: {:?}",
+        e.errors
+    );
 }
 
 #[test]

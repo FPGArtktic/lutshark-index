@@ -150,13 +150,16 @@ pub const SUBSTITUTE_COMMANDS: &[SubstituteCommand] = &[
 
 /// Core Tcl commands available in the sandbox: a subset of what a Tcl safe
 /// interpreter offers, without any command that touches files, processes,
-/// the network, other interpreters or the event loop.
+/// the network, other interpreters or the event loop. `file` offers only
+/// `file join`, which joins path strings and never touches the file system
+/// (approved by the owner for the file lists of QSF/QIP files); every other
+/// `file` subcommand is refused.
 pub const CORE_SAFE_COMMANDS: &[&str] = &[
-    "append", "array", "break", "catch", "concat", "continue", "dict", "error", "expr", "for",
-    "foreach", "format", "if", "incr", "join", "lappend", "lassign", "lindex", "linsert", "list",
-    "llength", "lrange", "lrepeat", "lreplace", "lreverse", "lsearch", "lset", "lsort", "proc",
-    "regexp", "regsub", "return", "scan", "set", "split", "string", "subst", "switch", "unset",
-    "upvar", "variable", "while",
+    "append", "array", "break", "catch", "concat", "continue", "dict", "error", "expr", "file",
+    "for", "foreach", "format", "if", "incr", "join", "lappend", "lassign", "lindex", "linsert",
+    "list", "llength", "lrange", "lrepeat", "lreplace", "lreverse", "lsearch", "lset", "lsort",
+    "proc", "regexp", "regsub", "return", "scan", "set", "split", "string", "subst", "switch",
+    "unset", "upvar", "variable", "while",
 ];
 
 impl SubstituteCommand {
@@ -196,7 +199,6 @@ mod tests {
             "socket",
             "source",
             "load",
-            "file",
             "cd",
             "pwd",
             "glob",

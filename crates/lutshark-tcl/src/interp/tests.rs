@@ -554,3 +554,46 @@ fn memory_is_released_on_unset_and_proc_return() {
     .unwrap();
     assert!(it.mem < 1000, "{}", it.mem);
 }
+
+#[test]
+fn file_join_joins_strings_like_tcl() {
+    assert_eq!(ok("file join a b/c d.v"), "a/b/c/d.v");
+    assert_eq!(ok("file join a /b c"), "/b/c");
+    assert_eq!(ok("file join a// b/"), "a/b");
+    assert_eq!(ok("file join .. rtl top.v"), "../rtl/top.v");
+}
+
+#[test]
+fn every_other_file_subcommand_is_refused() {
+    for sub in [
+        "exists x",
+        "readable x",
+        "delete x",
+        "mkdir x",
+        "copy a b",
+        "normalize x",
+        "dirname x",
+    ] {
+        let err = ev(&format!("file {sub}")).unwrap_err();
+        assert!(err.contains("only file join"), "file {sub}: {err}");
+    }
+    assert!(ev("file").is_err());
+    assert!(ev("file join").is_err());
+}
+
+#[test]
+fn a_qip_sees_its_directory_as_qip_path() {
+    let s = TclScript {
+        path: RepoPath::new("ip/pll/pll.qip").unwrap(),
+        dialect: Dialect::Qip,
+        source: "set_global_assignment -library pll -name VERILOG_FILE \
+                 [file join $::quartus(qip_path) \"pll.v\"]\n"
+            .into(),
+    };
+    let e = SandboxEvaluator
+        .evaluate(&s, &SandboxPolicy::default())
+        .unwrap();
+    assert!(e.errors.is_empty(), "{:?}", e.errors);
+    assert!(e.unknown_commands.is_empty(), "{:?}", e.unknown_commands);
+    assert_eq!(e.records[0].args.last().unwrap(), "/ip/pll/pll.v");
+}

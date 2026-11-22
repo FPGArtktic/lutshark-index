@@ -50,7 +50,40 @@ pub(crate) fn call(it: &mut Interp<'_>, name: &str, argv: &[Value]) -> R {
         "scan" => format::scan_cmd(it, a),
         "dict" => lists::dict(it, a),
         "regexp" | "regsub" => fail(format!("{name} is not supported in the sandbox")),
+        "file" => file(a),
         _ => lists::call(it, name, a),
+    }
+}
+
+/// `file join name ?name ...?`, the only `file` subcommand: joins path
+/// strings as Tcl does (a component starting with `/` starts over, empty
+/// components and repeated or trailing slashes vanish). It reads nothing
+/// from the file system; every other subcommand is refused.
+fn file(a: &[Value]) -> R {
+    match a.split_first() {
+        Some((sub, names)) if sub.text == "join" && !names.is_empty() => {
+            let mut parts: Vec<&str> = Vec::new();
+            let mut absolute = false;
+            for n in names {
+                if n.text.starts_with('/') {
+                    parts.clear();
+                    absolute = true;
+                }
+                parts.extend(n.text.split('/').filter(|p| !p.is_empty()));
+            }
+            let joined = parts.join("/");
+            Ok(if absolute {
+                format!("/{joined}")
+            } else {
+                joined
+            })
+        }
+        Some((sub, _)) if sub.text == "join" => wrong_args("file join name ?name ...?"),
+        Some((sub, _)) => fail(format!(
+            "file {} is not supported in the sandbox (only file join)",
+            sub.text
+        )),
+        None => wrong_args("file subcommand ?arg ...?"),
     }
 }
 

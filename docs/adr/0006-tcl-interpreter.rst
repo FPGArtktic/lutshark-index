@@ -39,9 +39,11 @@ Decision
 * **Only allow-listed commands exist.** The interpreter implements exactly
   the commands of ``CORE_SAFE_COMMANDS`` and ``SUBSTITUTE_COMMANDS`` that the
   policy allows. There is no ``exec``, ``open``, ``socket``, ``source``,
-  ``file``, ``interp``, ``eval``, ``uplevel``, ``info``, ``clock`` or ``env``
-  to hide or forget to hide: calls to them are recorded as unknown and never
-  executed.
+  ``interp``, ``eval``, ``uplevel``, ``info``, ``clock`` or ``env`` to hide
+  or forget to hide: calls to them are recorded as unknown and never
+  executed. ``file`` exists only as ``file join``, which joins path strings
+  without touching the file system; its other subcommands are refused with
+  a Tcl error (amendment below).
 * **Exact source locations.** Braced and literal words keep the byte span
   they came from; bodies are parsed relative to that span, so a command in a
   loop or procedure body reports its own line. ``molt`` and ``libtcl`` do not
@@ -68,3 +70,18 @@ Consequences
   get the same review as changes to the allow-list (two maintainers).
 * No new dependency: ``lutshark-tcl`` depends only on ``lutshark-model``
   and ``thiserror``.
+
+Amendment: ``file join`` and ``quartus(qip_path)`` (2026-11-22)
+---------------------------------------------------------------
+
+Per-project compilation (ADR-0014) needs the file lists of QSF and QIP
+files, and Quartus-generated QIPs build every path as
+``[file join $::quartus(qip_path) "x.v"]``. With the owner's approval:
+
+* ``file join`` is implemented as pure string joining with Tcl's rules
+  (a component starting with ``/`` starts over, empty components vanish).
+  Every other ``file`` subcommand is refused; a test lists them.
+* When a QIP is evaluated, ``quartus(qip_path)`` holds the QIP's directory
+  rooted at the repository root (``/ip/pll``), so that paths built from it
+  can be told apart from paths relative to the project file.
+

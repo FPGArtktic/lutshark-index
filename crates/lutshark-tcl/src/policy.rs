@@ -120,8 +120,10 @@ mod tests {
 
     #[test]
     fn dangerous_commands_are_rejected() {
+        // `file` is allowed but offers only `file join` (string-only); its
+        // other subcommands are refused by the interpreter itself.
         for cmd in [
-            "exec", "open", "socket", "source", "load", "file", "cd", "glob", "interp", "exit",
+            "exec", "open", "socket", "source", "load", "cd", "glob", "interp", "exit",
         ] {
             let mut p = SandboxPolicy::default();
             p.allowed_commands.insert(cmd.into());
