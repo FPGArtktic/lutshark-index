@@ -86,9 +86,11 @@ Every indexing run produces a coverage report with one entry per input file:
 ``failed``
    Processing was attempted and failed, with the error.
 
-A file that is missing from the coverage report is a bug.
+A file that is missing from the coverage report is a bug. The web UI
+shows the coverage report as *Index completeness*: to an evaluator,
+"coverage" means test coverage (ATE_COV).
 
-The coverage page splits ``partial`` in two, because they mean different
+The *Index completeness* page splits ``partial`` in two, because they mean different
 things to an evaluator:
 
 *lexical only*

@@ -271,7 +271,7 @@ fn sidebar(chrome: &Chrome<'_>) -> String {
     item(Nav::Projects, "/projects", icon::FOLDER, "Projects");
     item(Nav::Search, "/", icon::SEARCH, "Symbols");
     if p.can(Permission::ViewCoverage) {
-        item(Nav::Coverage, "/coverage", icon::COVERAGE, "Coverage");
+        item(Nav::Coverage, "/coverage", icon::COVERAGE, "Index completeness");
     }
     item(Nav::About, "/about", icon::ABOUT, "About");
     s.push_str("</nav>");

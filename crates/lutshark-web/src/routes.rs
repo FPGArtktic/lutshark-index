@@ -777,13 +777,13 @@ async fn coverage_page(
     };
     let mut c = chrome(&state, &headers, Nav::Coverage, "/coverage");
     c.principal = Some(&principal);
-    let mut body = String::from("<h1>Coverage</h1>");
+    let mut body = String::from("<h1>Index completeness</h1>");
     if params.commit.is_none()
         && params.project.is_none()
         && let Some(rows) = coverage_overview(&state)
     {
         body.push_str(&coverage_overview_html(&state, &rows));
-        return Html(page("Coverage", &c, &body)).into_response();
+        return Html(page("Index completeness", &c, &body)).into_response();
     }
     let target = targets(&state, params.project.as_deref(), params.commit.as_deref())
         .ok()
@@ -795,11 +795,11 @@ async fn coverage_page(
             icon::COVERAGE,
             "No commit has been indexed yet.",
         ));
-        return Html(page("Coverage", &c, &body)).into_response();
+        return Html(page("Index completeness", &c, &body)).into_response();
     };
     let Ok(report) = state.store.coverage(&commit) else {
-        body.push_str(&empty_state(icon::COVERAGE, "Coverage is not available."));
-        return Html(page("Coverage", &c, &body)).into_response();
+        body.push_str(&empty_state(icon::COVERAGE, "Index completeness is not available."));
+        return Html(page("Index completeness", &c, &body)).into_response();
     };
     body.push_str(&coverage::project_html(
         project.as_deref(),
@@ -807,7 +807,7 @@ async fn coverage_page(
         &report,
         params.show.as_deref(),
     ));
-    Html(page("Coverage", &c, &body)).into_response()
+    Html(page("Index completeness", &c, &body)).into_response()
 }
 
 async fn about_page(State(state): State<AppState>, headers: HeaderMap) -> Response {

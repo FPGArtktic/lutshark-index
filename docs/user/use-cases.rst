@@ -275,7 +275,7 @@ Is the index complete?
 ----------------------
 
 Before relying on an empty result ("nothing constrains this port"), check
-the coverage of the version: every file is listed with its reason, real
+the *Index completeness* of the version: every file is listed with its reason, real
 gaps first. *Failed* and *incomplete* files (for example constraint files
 with commands the sandbox did not execute) are where the index may miss
 something; *lexical only* files are covered as designed, with heuristic

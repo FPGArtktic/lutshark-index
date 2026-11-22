@@ -29,7 +29,7 @@ Sidebar
      number of tags and date.
    * **Symbols**: search results for the text in the search box, across
      the latest version of every project.
-   * **Coverage** (``auditor`` and ``admin``): files per status for the
+   * **Index completeness** (``auditor`` and ``admin``): files per status for the
      latest version of every project, and per-file reports.
    * **About**: version, commit and the link to the source code of the
      running build.
@@ -381,9 +381,9 @@ are about, a **+** next to each line number to start one, and
 Coverage
 --------
 
-The *Coverage* page in the sidebar (``auditor`` and ``admin``) lists the
+The *Index completeness* page in the sidebar (``auditor`` and ``admin``) lists the
 ``latest`` version of every project with the number of files per status;
-a project opens its full report. In a project, *Coverage of this version*
+a project opens its full report. In a project, *Index completeness of this version*
 opens the report of the version you are looking at: every file of that
 commit with its reason, most urgent first: *failed*, *incomplete* (parts not
 understood), *skipped*, *lexical only* (by design, see
@@ -394,7 +394,7 @@ group; every file links to the file at that commit.
    :alt: Coverage overview with totals and one row per project
    :width: 100%
 
-   The coverage overview: the latest version of every project.
+   The index completeness overview: the latest version of every project.
 
 .. figure:: ../_static/screenshots/coverage-report.png
    :alt: Coverage report of demo-blinky with a status and reason per file
