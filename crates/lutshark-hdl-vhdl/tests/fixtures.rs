@@ -277,3 +277,39 @@ fn quartus_projects_map_files_into_their_libraries() {
         "{top_status:?}"
     );
 }
+
+#[test]
+fn files_outside_projects_use_the_libraries_the_projects_name() {
+    use lutshark_model::{Project, ProjectSource};
+    // As in neorv32-setups: a Quartus board puts the core into library
+    // neorv32; a board of another toolchain (no QSF) uses it by that name.
+    let pkg = b"package board_pkg is\n  constant LEDS : natural := 8;\nend package;\n".to_vec();
+    let other = b"library neorv32;\nuse neorv32.board_pkg.all;\n\
+        entity lattice_top is port (led : out bit_vector(LEDS - 1 downto 0)); end;\n\
+        architecture a of lattice_top is begin led <= (others => '0'); end;\n"
+        .to_vec();
+    let mut with = input(&[("core/pkg.vhd", pkg), ("boards/lattice/top.vhd", other)]);
+    with.projects = vec![Project {
+        file: RepoPath::new("boards/de10/de10.qsf").unwrap(),
+        top: None,
+        sources: vec![ProjectSource {
+            path: RepoPath::new("core/pkg.vhd").unwrap(),
+            library: Some("neorv32".to_owned()),
+        }],
+        include_dirs: Vec::new(),
+        defines: Vec::new(),
+    }];
+    let out = VhdlFrontend::new().index(&with).unwrap();
+    assert_eq!(out.validate(&with), vec![]);
+    let leds = symbol(&out, "LEDS", SymbolKind::Parameter);
+    assert!(
+        refs_to(&out, leds)
+            .iter()
+            .any(|r| r.location.path.as_str() == "boards/lattice/top.vhd"),
+        "{:#?}",
+        out.references
+    );
+    for e in &out.coverage.entries {
+        assert_eq!(e.status, CoverageStatus::Indexed, "{e:?}");
+    }
+}

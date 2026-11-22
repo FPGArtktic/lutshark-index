@@ -146,7 +146,27 @@ pub(crate) fn run(
         facts.push(analyse_on_disk(libraries, g, info, input, &prov)?);
     }
     if !rest.is_empty() {
-        facts.push(analyse_in_memory(libraries, &rest, info, input, &prov)?);
+        // The repository says which library a file belongs to through its
+        // projects (-library). Files outside every project (boards of other
+        // toolchains) use those libraries too, so the files the projects
+        // place in a library are analysed with them, in that library.
+        let known = libraries_of(&input.projects);
+        if known.is_empty() {
+            facts.push(analyse_in_memory(libraries, &rest, info, input, &prov)?);
+        } else {
+            let mut group: Vec<(&lutshark_model::SourceFile, Option<String>)> = rest
+                .iter()
+                .map(|f| (*f, known.get(&f.path).cloned()))
+                .collect();
+            for f in &vhdl {
+                if let Some(lib) = known.get(&f.path)
+                    && !group.iter().any(|(g, _)| g.path == f.path)
+                {
+                    group.push((*f, Some(lib.clone())));
+                }
+            }
+            facts.push(analyse_on_disk(libraries, &group, info, input, &prov)?);
+        }
     }
     merge(&mut out, facts, &vhdl);
     Ok(out)
@@ -206,6 +226,32 @@ fn merge(out: &mut FrontendOutput, facts: Vec<GroupFacts>, vhdl: &[&lutshark_mod
         .sort_by(|a, b| (at(&a.location), &a.id).cmp(&(at(&b.location), &b.id)));
     out.references
         .sort_by_cached_key(|r| (at(&r.location), format!("{:?}", r.target)));
+}
+
+/// The library each file is compiled into by the projects, for files the
+/// projects agree on and that are not in `work`.
+fn libraries_of(projects: &[lutshark_model::Project]) -> HashMap<RepoPath, String> {
+    let mut seen: HashMap<RepoPath, Option<String>> = HashMap::new();
+    for s in projects.iter().flat_map(|p| &p.sources) {
+        let lib = s
+            .library
+            .as_ref()
+            .filter(|l| !l.eq_ignore_ascii_case("work"))
+            .map(|l| l.to_ascii_lowercase());
+        match seen.get(&s.path) {
+            None => {
+                seen.insert(s.path.clone(), lib);
+            }
+            Some(prev) if *prev != lib => {
+                // Projects disagree: no library is the repository's word.
+                seen.insert(s.path.clone(), None);
+            }
+            Some(_) => {}
+        }
+    }
+    seen.into_iter()
+        .filter_map(|(p, l)| Some((p, l?)))
+        .collect()
 }
 
 /// Files no project lists: handed over from memory into library `work`.

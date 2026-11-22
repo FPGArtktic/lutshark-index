@@ -57,8 +57,13 @@ VHDL
    written into a private temporary directory of the isolated helper
    first; files without ``-library`` go into a library of their own
    (``vhdl_lang`` refuses a library called ``work``, which is only the
-   alias of a unit's own library). Files no project lists are analysed in
-   memory in ``work``, as before.
+   alias of a unit's own library). Files no project lists are analysed
+   together; when the projects agree on a library for a file (as the
+   Quartus boards of neorv32-setups put the processor into ``neorv32``),
+   that analysis has the file in that library too, so that boards of other
+   toolchains, which have no QSF, resolve ``library neorv32`` the way the
+   repository itself declares it. Without such libraries the analysis is
+   in memory, in ``work``, as before.
 Merging
    Symbols are identified by position, so the same declaration found by
    several compilations is one symbol; references are deduplicated by
