@@ -135,6 +135,42 @@ pub struct Chrome<'a> {
     pub path: &'a str,
     /// Current search text, shown in the top bar.
     pub query: &'a str,
+    /// Project and version the search bar searches; `None` derives them
+    /// from `path` on project pages (`/p/<project>/<version>/...`) and
+    /// searches every project elsewhere.
+    pub scope: Option<(&'a str, &'a str)>,
+}
+
+/// Decodes `%XX` escapes of a URL path segment (invalid ones are kept).
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && let Some(v) = s
+                .get(i + 1..i + 3)
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Project and version of a project page path (`/p/<project>/<version>/source/...`
+/// or `.../ident/...`).
+fn scope_of(path: &str) -> Option<(String, String)> {
+    let path = path.split(['?', '#']).next()?;
+    let mut parts = path.strip_prefix("/p/")?.split('/');
+    let project = parts.next().filter(|p| !p.is_empty())?;
+    let version = parts.next().filter(|v| !v.is_empty())?;
+    matches!(parts.next(), Some("source" | "ident"))
+        .then(|| (percent_decode(project), percent_decode(version)))
 }
 
 /// Small hand-drawn icons (24x24, stroke based).
@@ -209,13 +245,34 @@ fn theme_toggle(chrome: &Chrome<'_>) -> String {
 fn top_bar(chrome: &Chrome<'_>) -> String {
     let mut search = String::new();
     if chrome.principal.is_some_and(|p| p.can(Permission::Search)) {
+        let scope = chrome
+            .scope
+            .map(|(p, v)| (p.to_owned(), v.to_owned()))
+            .or_else(|| scope_of(chrome.path));
+        let (hidden, placeholder) = match &scope {
+            Some((p, v)) => (
+                format!(
+                    "<input type=\"hidden\" name=\"project\" value=\"{}\">\
+                     <input type=\"hidden\" name=\"version\" value=\"{}\">",
+                    escape(p),
+                    escape(v)
+                ),
+                format!("Search {p} {v}: declarations, pins, files\u{2026}"),
+            ),
+            None => (
+                String::new(),
+                "Search declarations: ports, nets, modules, entities, clocks, pins, files\u{2026}"
+                    .to_owned(),
+            ),
+        };
         let _ = write!(
             search,
-            "<form class=\"search\" method=\"get\" action=\"/\" role=\"search\">{icon}\
-             <input name=\"q\" value=\"{q}\" placeholder=\"Search declarations: ports, nets, modules, entities, clocks\u{2026}\" \
+            "<form class=\"search\" method=\"get\" action=\"/\" role=\"search\">{icon}{hidden}\
+             <input name=\"q\" value=\"{q}\" placeholder=\"{ph}\" \
              aria-label=\"Search symbols\" autocomplete=\"off\"></form>",
             icon = svg(icon::SEARCH),
             q = escape(chrome.query),
+            ph = escape(&placeholder),
         );
     }
     let mut user = String::new();
@@ -360,6 +417,20 @@ mod tests {
         assert_eq!(Theme::parse("dark"), Theme::Dark);
         assert_eq!(Theme::parse("light"), Theme::Light);
         assert_eq!(Theme::parse("<x>"), Theme::Auto);
+    }
+
+    #[test]
+    fn project_pages_scope_the_search() {
+        assert_eq!(
+            scope_of("/p/demo/release%2F1.0/source/rtl/top.v?mark=x"),
+            Some(("demo".to_owned(), "release/1.0".to_owned()))
+        );
+        assert_eq!(
+            scope_of("/p/demo/latest/ident/clk"),
+            Some(("demo".to_owned(), "latest".to_owned()))
+        );
+        assert_eq!(scope_of("/p/demo/comments"), None);
+        assert_eq!(scope_of("/coverage"), None);
     }
 
     #[test]

@@ -1361,3 +1361,27 @@ async fn the_comment_list_is_sorted_and_quiet() {
         "<details class=\"replybox\"><summary class=\"btn small\">Reply\u{2026}</summary>"
     ));
 }
+
+/// From a project page the search box searches that project's version;
+/// file paths match too, in the page and in the API.
+#[tokio::test]
+async fn search_is_scoped_to_the_project_and_finds_files() {
+    let (app, _) = app("search-scope", Role::Viewer);
+    let (_, _, file) = get(&app, "/p/demo/v1.0/source/rtl/top.v").await;
+    assert!(
+        file.contains("<input type=\"hidden\" name=\"project\" value=\"demo\">")
+            && file.contains("<input type=\"hidden\" name=\"version\" value=\"v1.0\">"),
+        "{file}"
+    );
+    let (status, _, page) = get(&app, "/?q=top.sdc&project=demo&version=v1.0").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("Searched demo"), "{page}");
+    assert!(page.contains("Search all projects</a>"));
+    assert!(
+        page.contains("href=\"/p/demo/v1.0/source/top.sdc\">top.sdc</a>"),
+        "{page}"
+    );
+    let (_, _, api) = get(&app, "/api/v1/symbols?q=TOP.SDC").await;
+    let v: Value = serde_json::from_str(&api).unwrap();
+    assert_eq!(v["results"][0]["files"][0], "top.sdc", "{api}");
+}

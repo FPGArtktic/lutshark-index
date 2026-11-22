@@ -27,12 +27,14 @@ gives ``403`` with ``{"error": "missing permission <name>"}``.
    The current principal: ``user`` (``null`` when anonymous), ``role``,
    ``permissions`` and ``auth_mode``.
 
-``GET /api/v1/symbols?q=<text>[&project=<name>][&commit=<id>][&limit=<n>]``
+``GET /api/v1/symbols?q=<text>[&project=<name>[&version=<version>]][&commit=<id>][&limit=<n>]``
    Permission ``search``. Symbols whose name contains ``q``
    (case-insensitive), sorted by name, at most ``limit`` (default 50, at
    most 500) per searched commit. By default the ``latest`` version of
    every project is searched; ``project`` restricts the search to that
-   project's ``latest`` (``404`` if there is no such project), and
+   project's ``latest`` (``404`` if there is no such project), ``version``
+   with ``project`` searches that branch, tag, ``latest`` or commit of it
+   (``404`` if it has no such version), and
    ``commit`` searches exactly that commit (a full 40- or 64-digit id;
    ``400`` otherwise, ``404`` if it is not indexed). The result:
 
@@ -41,14 +43,16 @@ gives ``403`` with ``{"error": "missing permission <name>"}``.
       {
         "results": [
           {"project": "demo-blinky", "version": "latest (main @ a0c3c6cf1444)",
-           "commit": "<id>", "indexed": true, "symbols": []}
+           "commit": "<id>", "indexed": true, "symbols": [], "files": []}
         ],
         "commit": "<id, when exactly one commit was searched, else null>",
         "symbols": []
       }
 
    ``indexed`` is ``false`` for a project whose latest commit is still
-   waiting for the indexer. The top-level ``commit`` and ``symbols`` repeat
+   waiting for the indexer. ``files`` lists the indexed files whose path
+   contains ``q`` (case-insensitive, at most ``limit``). The top-level
+   ``commit`` and ``symbols`` repeat
    the only entry of ``results`` when there is exactly one. Symbols use
    the frontend schema (see :doc:`../dev/frontend-boundary`). A server
    without projects searches the most recently indexed commit.

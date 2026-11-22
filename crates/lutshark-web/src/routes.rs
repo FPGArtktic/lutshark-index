@@ -145,6 +145,7 @@ fn chrome<'a>(state: &'a AppState, headers: &HeaderMap, nav: Nav, path: &'a str)
         nav,
         path,
         query: "",
+        scope: None,
     }
 }
 
@@ -328,6 +329,9 @@ struct SearchParams {
     q: String,
     commit: Option<String>,
     project: Option<String>,
+    /// With `project`: search that version (branch, tag, `latest`, commit)
+    /// instead of `latest`.
+    version: Option<String>,
     limit: Option<usize>,
 }
 
@@ -340,6 +344,8 @@ struct SearchHits {
     /// `false` while the commit waits for the indexer; `symbols` is empty.
     indexed: bool,
     symbols: Vec<Symbol>,
+    /// Indexed files whose path contains the query (case-insensitive).
+    files: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -352,10 +358,50 @@ struct SearchResult {
     results: Vec<SearchHits>,
 }
 
+/// The commits a search covers: one version of one project when both are
+/// given, else as [`targets`].
+fn search_targets(state: &AppState, params: &SearchParams) -> Result<Vec<Target>, Fail> {
+    match (params.project.as_deref(), params.version.as_deref()) {
+        (Some(p), Some(v)) if params.commit.is_none() => {
+            let info = state
+                .catalog
+                .project(p)
+                .ok_or_else(|| Fail::NotFound(format!("no project {p}")))?;
+            let ver = info
+                .version(v)
+                .ok_or_else(|| Fail::NotFound(format!("project {p} has no version {v}")))?;
+            Ok(vec![Target {
+                project: Some(info.name.clone()),
+                version: Some(browse::version_label(&ver)),
+                commit: ver.commit,
+            }])
+        }
+        _ => targets(state, params.project.as_deref(), params.commit.as_deref()),
+    }
+}
+
 fn search(state: &AppState, params: &SearchParams) -> Result<SearchResult, Fail> {
     let limit = params.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let mut results = Vec::new();
-    for t in targets(state, params.project.as_deref(), params.commit.as_deref())? {
+    let needle = params.q.to_lowercase();
+    for t in search_targets(state, params)? {
+        let files: Vec<String> = if needle.is_empty() {
+            Vec::new()
+        } else {
+            state
+                .store
+                .coverage(&t.commit)
+                .map(|r| {
+                    r.entries
+                        .iter()
+                        .map(|e| e.path.as_str())
+                        .filter(|p| p.to_lowercase().contains(&needle))
+                        .take(limit)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
         let (indexed, symbols) = match state.store.search_symbols(&t.commit, &params.q, limit) {
             Ok(symbols) => (true, symbols),
             // A project's latest commit may still wait for the scan; an
@@ -369,6 +415,7 @@ fn search(state: &AppState, params: &SearchParams) -> Result<SearchResult, Fail>
             commit: t.commit,
             indexed,
             symbols,
+            files,
         });
     }
     let (commit, symbols) = match results.as_slice() {
@@ -549,6 +596,10 @@ async fn index_page(
     let mut c = chrome(&state, &headers, Nav::Search, &path);
     c.principal = Some(&principal);
     c.query = &params.q;
+    // A scoped search stays scoped when refined from its result page.
+    if let (Some(p), Some(v)) = (&params.project, &params.version) {
+        c.scope = Some((p, v));
+    }
 
     let mut body = String::from("<h1>Symbols</h1>");
     let projects = state.catalog.projects().len();
@@ -625,27 +676,50 @@ fn render_results(state: &AppState, params: &SearchParams) -> String {
             escape(&waiting.join(", "))
         )
     };
-    if result.results.iter().all(|r| r.symbols.is_empty()) {
+    let scope = match (&params.project, &params.version) {
+        (Some(p), Some(_)) => format!(
+            "<p class=\"subtitle\">Searched {} {} \u{b7} <a href=\"/?q={}\">Search all projects</a></p>",
+            escape(p),
+            escape(
+                result
+                    .results
+                    .first()
+                    .and_then(|r| r.version.as_deref())
+                    .unwrap_or("")
+            ),
+            escape(&url_encode(&params.q))
+        ),
+        _ => String::new(),
+    };
+    if result
+        .results
+        .iter()
+        .all(|r| r.symbols.is_empty() && r.files.is_empty())
+    {
         return format!(
-            "{}{waiting}",
+            "{scope}{}{waiting}",
             empty_state(
                 icon::SEARCH,
                 &format!(
-                    "No declaration matches \"{}\". Search covers declarations (ports, nets, \
-                     modules, entities, clocks, Platform Designer systems and interfaces); pin \
-                     locations and file names are not searchable yet.",
+                    "Nothing matches \"{}\". Search covers declarations (ports, nets, modules, \
+                     entities, clocks, device pins, Platform Designer systems and interfaces) and \
+                     the paths of indexed files.",
                     params.q
                 ),
             )
         );
     }
-    let mut s = String::new();
-    for r in result.results.iter().filter(|r| !r.symbols.is_empty()) {
+    let mut s = scope;
+    for r in result
+        .results
+        .iter()
+        .filter(|r| !r.symbols.is_empty() || !r.files.is_empty())
+    {
         // Links stay on the version that was searched.
-        let version = if params.commit.is_some() {
-            r.commit.as_str()
-        } else {
-            lutshark_git::LATEST
+        let version = match (&params.version, &params.commit) {
+            (Some(v), None) => v.as_str(),
+            (_, Some(_)) => r.commit.as_str(),
+            (None, None) => lutshark_git::LATEST,
         };
         if let Some(p) = &r.project {
             let _ = write!(
@@ -655,53 +729,88 @@ fn render_results(state: &AppState, params: &SearchParams) -> String {
                 escape(&browse::version_url(p, version)),
                 escape(p),
                 escape(r.version.as_deref().unwrap_or(r.commit.as_str())),
-                r.symbols.len()
+                r.symbols.len() + r.files.len()
             );
         }
+        s.push_str(&symbol_list(r, version));
+        s.push_str(&file_list(r, version));
+    }
+    s.push_str(&waiting);
+    s
+}
+
+/// The matching declarations of one searched commit.
+fn symbol_list(r: &SearchHits, version: &str) -> String {
+    let mut s = String::new();
+    if !r.symbols.is_empty() {
         s.push_str("<ul class=\"card list\">");
-        for sym in &r.symbols {
-            let kind = enum_name(&sym.kind);
-            let (name, loc) = match &r.project {
-                Some(p) => (
-                    format!(
-                        "<a class=\"name\" href=\"{}\">{}</a>",
-                        escape(&browse::ident_url(p, version, &sym.name)),
-                        escape(&sym.name)
-                    ),
-                    format!(
-                        "<a class=\"loc\" href=\"{}\">{}</a>",
-                        escape(&browse::marked_line_url(
-                            p,
-                            version,
-                            sym.location.path.as_str(),
-                            &sym.name,
-                            sym.location.start.line()
-                        )),
-                        escape(&sym.location.to_string())
-                    ),
+    }
+    for sym in &r.symbols {
+        let kind = enum_name(&sym.kind);
+        let (name, loc) = match &r.project {
+            Some(p) => (
+                format!(
+                    "<a class=\"name\" href=\"{}\">{}</a>",
+                    escape(&browse::ident_url(p, version, &sym.name)),
+                    escape(&sym.name)
                 ),
-                None => (
-                    format!("<span class=\"name\">{}</span>", escape(&sym.name)),
-                    format!(
-                        "<span class=\"loc\">{}</span>",
-                        escape(&sym.location.to_string())
-                    ),
+                format!(
+                    "<a class=\"loc\" href=\"{}\">{}</a>",
+                    escape(&browse::marked_line_url(
+                        p,
+                        version,
+                        sym.location.path.as_str(),
+                        &sym.name,
+                        sym.location.start.line()
+                    )),
+                    escape(&sym.location.to_string())
                 ),
-            };
+            ),
+            None => (
+                format!("<span class=\"name\">{}</span>", escape(&sym.name)),
+                format!(
+                    "<span class=\"loc\">{}</span>",
+                    escape(&sym.location.to_string())
+                ),
+            ),
+        };
+        let _ = write!(
+            s,
+            "<li><span class=\"tile\">{ico}</span>\
+             <span>{name}<br>{loc}</span>\
+             <span class=\"meta\"><span class=\"badge\">{kind}</span>\
+             <span class=\"badge\">{lang}</span></span></li>",
+            ico = svg(symbol_icon(&kind)),
+            kind = escape(&kind),
+            lang = escape(&enum_name(&sym.language)),
+        );
+    }
+    if !r.symbols.is_empty() {
+        s.push_str("</ul>");
+    }
+    s
+}
+
+/// The matching file paths of one searched commit.
+fn file_list(r: &SearchHits, version: &str) -> String {
+    let mut s = String::new();
+    if let (Some(p), false) = (&r.project, r.files.is_empty()) {
+        let _ = write!(
+            s,
+            "<h3 class=\"refsection\">Files <span class=\"badge\">{}</span></h3><ul class=\"card list\">",
+            r.files.len()
+        );
+        for f in &r.files {
             let _ = write!(
                 s,
-                "<li><span class=\"tile\">{ico}</span>\
-                 <span>{name}<br>{loc}</span>\
-                 <span class=\"meta\"><span class=\"badge\">{kind}</span>\
-                 <span class=\"badge\">{lang}</span></span></li>",
-                ico = svg(symbol_icon(&kind)),
-                kind = escape(&kind),
-                lang = escape(&enum_name(&sym.language)),
+                "<li><span class=\"tile\">{}</span><span><a class=\"name\" href=\"{}\">{}</a></span></li>",
+                svg(icon::FILE),
+                escape(&browse::path_url(p, version, f)),
+                escape(f)
             );
         }
         s.push_str("</ul>");
     }
-    s.push_str(&waiting);
     s
 }
 

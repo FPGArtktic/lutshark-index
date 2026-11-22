@@ -194,11 +194,16 @@ Searching
 ~~~~~~~~~
 
 Type part of a name in the search box and press Enter. Matching is
-case-insensitive and finds the text anywhere in the name. The search
-covers the ``latest`` version of every project; results are grouped by
-project. Each result shows the name (a link to its identifier page), its
+case-insensitive and finds the text anywhere in the name. On a page of a
+project (a file or an identifier page) the search covers that project in
+the version you are looking at, and the result page offers *Search all
+projects*; elsewhere it covers the ``latest`` version of every project,
+grouped by project. Declarations include device pins (``PIN_A8``, from
+``set_location_assignment``), so a search can start from the board.
+Each result shows the name (a link to its identifier page), its
 location as ``file:line:column`` (a link to that line, with the name
-marked), its kind and its language.
+marked), its kind and its language; files whose path contains the text
+are listed under *Files*.
 
 .. figure:: ../_static/screenshots/search.png
    :alt: Search results for clk with ports and clocks
