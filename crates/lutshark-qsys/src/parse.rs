@@ -521,7 +521,7 @@ pub fn parse(src: &str) -> Result<Parsed, XmlError> {
                 let empty = matches!(event, Event::Empty(_));
                 let qname = e.name().0;
                 let name = local(qname).to_owned();
-                let attrs = attributes(e, src, at).map_err(&fail)?;
+                let attrs = attributes(e, src, at).map_err(fail)?;
                 match root.as_mut() {
                     None if !stack.is_empty() => {
                         return Err(fail("element outside the root".to_owned()));
